@@ -333,9 +333,10 @@ public class AISushiBrain : MonoBehaviour
         return NearestLane(p.Lateral) == lane && behind > 0f && behind < cutInPlayerDistance.y * 1.5f;
     }
 
+    /// <summary>살아 있는 플레이어 (탈락했으면 null → 끼어들기·피하기 계산 안 함).</summary>
     static SushiMover Player()
     {
-        foreach (var f in Freshness.All) if (!f.Mover.IsEliminated) return f.Mover;
-        return null;
+        var p = SushiMover.Player;
+        return p != null && !p.IsEliminated ? p : null;
     }
 }

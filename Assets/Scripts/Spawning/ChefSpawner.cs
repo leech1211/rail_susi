@@ -179,9 +179,5 @@ public class ChefSpawner : MonoBehaviour
         return pos;
     }
 
-    static SushiMover Player()
-    {
-        foreach (var f in Freshness.All) return f.Mover;
-        return null;
-    }
+    static SushiMover Player() => SushiMover.Player;
 }

@@ -68,6 +68,14 @@ public class SushiMover : MonoBehaviour
     static readonly List<SushiMover> all = new();
     public static IReadOnlyList<SushiMover> All => all;
 
+    /// <summary>
+    /// 플레이어 초밥 (없으면 null). "누가 플레이어인가"를 아는 유일한 곳 — AI·쉐프·길 막힘 규칙이 모두 여기를 본다.
+    /// 탈락 여부는 부르는 쪽에서 IsEliminated로 판단.
+    /// </summary>
+    public static SushiMover Player { get; private set; }
+    /// <summary>플레이어 입력(PlayerSushiInput)이 붙은 초밥인가.</summary>
+    public bool IsPlayer { get; private set; }
+
     public RailPath Rail { get => rail; set => rail = value; }
     /// <summary>누적 이동 거리(m). 레일 좌표 판정용.</summary>
     public float Distance => distance;
@@ -118,8 +126,18 @@ public class SushiMover : MonoBehaviour
     /// <summary>앞 초밥에 부딪힘 (막히기 시작한 순간 1회). 인자 = 부딪힌 초밥</summary>
     public event Action<SushiMover> Bumped;
 
-    void OnEnable() => all.Add(this);
-    void OnDisable() => all.Remove(this);
+    void OnEnable()
+    {
+        all.Add(this);
+        IsPlayer = GetComponent<PlayerSushiInput>() != null;
+        if (IsPlayer) Player = this;
+    }
+
+    void OnDisable()
+    {
+        all.Remove(this);
+        if (Player == this) Player = null;
+    }
 
     bool spawnedExternally;   // 풀/쉐프가 SpawnAt으로 놓은 초밥은 Start에서 시작 위치로 되돌리지 않음
 

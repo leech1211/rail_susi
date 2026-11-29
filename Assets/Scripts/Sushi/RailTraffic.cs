@@ -5,7 +5,7 @@ using UnityEngine;
 /// 레일을 laneCount줄로 보고, 어느 지점이든 앞뒤 window(m) 구간에서 AI 초밥이 모든 줄을 차지하지 못하게 한다.
 /// → 초밥이 아무리 많아져도 플레이어가 지나갈 줄이 최소 하나는 남음 (점프로 넘기는 한 개만 가능하므로 벽은 금지).
 /// 쉐프가 초밥을 놓을 때, AI가 줄을 바꿀 때 이 검사를 통과해야 한다.
-/// 플레이어(신선도를 가진 초밥)는 막는 쪽으로 세지 않는다.
+/// 플레이어(SushiMover.IsPlayer)는 막는 쪽으로 세지 않는다.
 /// </summary>
 public static class RailTraffic
 {
@@ -29,7 +29,7 @@ public static class RailTraffic
         float len = rail.Length;
         foreach (var o in SushiMover.All)
         {
-            if (o == ignore || o.IsEliminated || o.Rail != rail || o.GetComponent<Freshness>() != null) continue;
+            if (o == ignore || o.IsEliminated || o.Rail != rail || o.IsPlayer) continue;
             if (Mathf.Abs(SushiMover.WrapDistance(o.Distance - railDistance, len)) > Window) continue;
             occupied |= LaneMask(rail, o.Lateral);
         }
@@ -54,7 +54,7 @@ public static class RailTraffic
         float len = rail.Length;
         foreach (var o in SushiMover.All)
         {
-            if (o.IsEliminated || o.Rail != rail || o.GetComponent<Freshness>() != null) continue;
+            if (o.IsEliminated || o.Rail != rail || o.IsPlayer) continue;
             if (Mathf.Abs(SushiMover.WrapDistance(o.Distance - s.Distance, len)) > Window) continue;
             occupied |= LaneMask(rail, o.Lateral);
         }
@@ -67,7 +67,7 @@ public static class RailTraffic
         float len = s.Rail.Length;
         foreach (var o in SushiMover.All)
         {
-            if (o == s || o.IsEliminated || o.Rail != s.Rail || o.GetComponent<Freshness>() != null) continue;
+            if (o == s || o.IsEliminated || o.Rail != s.Rail || o.IsPlayer) continue;
             float d = SushiMover.WrapDistance(o.Distance - s.Distance, len);
             if (d < 0f && d >= -Window) return false;   // 나보다 뒤에 벽 구성원이 있음
         }

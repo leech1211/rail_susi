@@ -17,11 +17,12 @@ public class RailRibbonMesh : MonoBehaviour
     Mesh mesh;
 
     void OnEnable() => Rebuild();
-    void OnValidate() => rebuildPending = true;
-
-    bool rebuildPending;
 
 #if UNITY_EDITOR
+    // 인스펙터 값이 바뀌면 다음 에디터 프레임에 다시 만듦 (OnValidate 안에서 바로 메시를 바꾸면 경고가 나서 미룸)
+    bool rebuildPending;
+    void OnValidate() => rebuildPending = true;
+
     void Update()
     {
         if (!Application.isPlaying && rebuildPending) { rebuildPending = false; Rebuild(); }

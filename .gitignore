@@ -61,3 +61,6 @@ Desktop.ini
 
 # Claude Code 개인 설정 (공유 설정은 커밋)
 .claude/settings.local.json
+
+# 웹 빌드 중 Burst가 프로젝트 루트에 만드는 임시 파일
+/[Dd]ata/

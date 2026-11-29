@@ -1,0 +1,70 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdbc99c386634ad4f91c5547da70160b, type: 3}
+  m_Name: DifficultyProfile_M1
+  m_EditorClassIdentifier: Assembly-CSharp::DifficultyProfile
+  levels:
+  - time: 0
+    drainMultiplier: 1
+    aiTargetCount: 5
+    placeInterval: 1.5
+    customerCount: 3
+    attackIntervalScale: 1
+    warningTime: 1
+    grabRadius: 0.45
+    reach: 2.5
+  - time: 30
+    drainMultiplier: 1.1
+    aiTargetCount: 7
+    placeInterval: 1.1
+    customerCount: 4
+    attackIntervalScale: 0.95
+    warningTime: 1
+    grabRadius: 0.45
+    reach: 2.5
+  - time: 60
+    drainMultiplier: 1.3
+    aiTargetCount: 9
+    placeInterval: 0.8
+    customerCount: 5
+    attackIntervalScale: 0.9
+    warningTime: 0.95
+    grabRadius: 0.5
+    reach: 3
+  - time: 90
+    drainMultiplier: 1.5
+    aiTargetCount: 11
+    placeInterval: 0.6
+    customerCount: 6
+    attackIntervalScale: 0.85
+    warningTime: 0.9
+    grabRadius: 0.5
+    reach: 3
+  - time: 120
+    drainMultiplier: 1.8
+    aiTargetCount: 13
+    placeInterval: 0.5
+    customerCount: 7
+    attackIntervalScale: 0.8
+    warningTime: 0.85
+    grabRadius: 0.55
+    reach: 3.5
+  - time: 180
+    drainMultiplier: 2.2
+    aiTargetCount: 15
+    placeInterval: 0.4
+    customerCount: 8
+    attackIntervalScale: 0.75
+    warningTime: 0.8
+    grabRadius: 0.6
+    reach: 3.5
+  overtimeDrainPerMinute: 0.6

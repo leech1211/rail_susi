@@ -14,6 +14,8 @@
    - 소품·음식: Tripo Image-to-3D / 움직이는 캐릭터: Meshy (리깅)
    - 면 수 상한 지정 (소품 약 3,000)
 3. GLB를 `Assets/Art/Models/...`로 가져와 크기를 맞추고 씬에서 렌더링 확인
+   - GLB 내장 텍스처는 2048 무압축으로 들어와 웹 빌드가 커진다 → PNG로 추출해 `Assets/Art/Textures/...`에 두고
+     크기(소품 512, 큰 오브젝트 1024)·압축을 지정한 뒤 별도 머티리얼(`Assets/Materials/M_*`)로 연결 (예: `M_SoySauceDish`)
 4. 사용한 프롬프트·기준 이미지·비용을 Notion 개발 일지에 기록
 
 크레딧을 쓰는 생성은 매번 비용(`get_cost`)을 먼저 알려 준다.

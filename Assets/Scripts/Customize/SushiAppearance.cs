@@ -239,6 +239,10 @@ public class SushiAppearance : MonoBehaviour
                 if (catalog.sauceThickMaterial == null) return top;
                 return BuildPour(sauce, neta, nb, cx, halfW, halfL, top, seed);
 
+            case SushiCatalog.SauceStyle.Oil:
+                if (catalog.sauceOilMaterial == null) return top;
+                return BuildOil(sauce, neta, nb, cx, halfW, halfL, top, seed);
+
             case SushiCatalog.SauceStyle.Dots:
                 for (int i = 0; i < 5; i++)
                 {
@@ -584,7 +588,25 @@ public class SushiAppearance : MonoBehaviour
             maxT = Mathf.Max(maxT, thick[x, z]);
         }
 
-        // 메쉬: 소스가 있는 칸만. 두께 0인 가장자리 정점은 표면 아래로 살짝 묻어 경계가 뜨지 않게
+        // 얇은 가장자리는 살짝 어둡게 (네타 색이 비침)
+        var mesh = HeightfieldMesh("SaucePour", topH, thick, edge, NX, NZ, minX, minZ, cell, th =>
+        {
+            float ao = Mathf.Lerp(0.72f, 1f, Mathf.Clamp01(th / Mathf.Max(H * 0.6f, 1e-5f)));
+            return new Color(ao, ao, ao, 1f);
+        });
+        AddSauceMesh("SaucePour", mesh, sauce.color, null, catalog.sauceThickMaterial);
+        return top + maxT;
+    }
+
+    /// <summary>
+    /// 높이맵 소스 메쉬 (Pour·Oil 공용): 네타 윗면(topH) 위에 두께(thick)만큼 올린 격자 면.
+    /// edge = 문턱 위 양(부호 있음). 두께 0인 바깥 정점은 문턱 교차점으로 당기고 표면 아래로 살짝 묻어 → 매끈하고 뜨지 않는 윤곽.
+    /// colorOf(두께) = 정점 색.
+    /// </summary>
+    Mesh HeightfieldMesh(string name, float[,] topH, float[,] thick, float[,] edge, int NX, int NZ,
+                         float minX, float minZ, float cell, System.Func<float, Color> colorOf)
+    {
+        // 메쉬: 소스가 있는 칸만
         var index = new int[NX, NZ];
         var verts = new List<Vector3>();
         var colors = new List<Color>();
@@ -634,8 +656,7 @@ public class SushiAppearance : MonoBehaviour
                 }
             }
             verts.Add(pos);
-            float ao = Mathf.Lerp(0.72f, 1f, Mathf.Clamp01(th / Mathf.Max(H * 0.6f, 1e-5f)));   // 얇은 가장자리는 살짝 어둡게 (네타 색이 비침)
-            colors.Add(new Color(ao, ao, ao, 1f));
+            colors.Add(colorOf(th));
         }
         var tris = new List<int>();
         for (int x = 0; x < NX - 1; x++) for (int z = 0; z < NZ - 1; z++)
@@ -646,7 +667,7 @@ public class SushiAppearance : MonoBehaviour
             tris.Add(a); tris.Add(b); tris.Add(c);
             tris.Add(c); tris.Add(b); tris.Add(d);
         }
-        var mesh = new Mesh { name = "SaucePour" };
+        var mesh = new Mesh { name = name };
         if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(verts);
         mesh.SetColors(colors);
@@ -654,8 +675,152 @@ public class SushiAppearance : MonoBehaviour
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         generatedMeshes.Add(mesh);
-        AddSauceMesh("SaucePour", mesh, sauce.color, null, catalog.sauceThickMaterial);
-        return top + maxT;
+        return mesh;
+    }
+
+    // ── 맑은 기름 (Oil: 칠리 오일) ──
+    const float OilThickRatio = 0.06f;   // 고인 곳 최대 두께 / 네타 반폭 — 거의 막
+    const int OilFlowSteps = 14;         // 낮은 곳으로 흐르는 반복 수 (많을수록 골·가장자리로 더 모임)
+    const float OilThreshold = 0.22f;    // 이 값 아래는 기름 없음
+    const int OilFlakes = 20;            // 고춧가루 조각 수
+
+    /// <summary>
+    /// 칠리 오일: 묽은 기름이 위에서 떨어져 낮은 곳(연어 결 사이 골·가장자리)으로 흘러 고인 막 + 가라앉은 고춧가루.
+    /// 1) 네타 윗면 높이맵 위에 몇 줄기로 떨어뜨린 양을 가우시안으로 찍고 살짝 퍼뜨림
+    /// 2) 흐름: 칸마다 (윗면 + 기름 높이)가 낮은 이웃으로 낙차에 비례해 일부를 보냄 (얕은 물 흐름의 단순판)
+    ///    → 골에 고이고 비탈엔 흐른 자국
+    /// 3) 두께 = 양 (고원형이 아니라 양만큼) → 셰이더가 두께로 색을 정함 (비어-람베르트: 얇으면 주황, 고이면 적갈색)
+    /// 4) 고춧가루: 두꺼운(고인) 칸에서 뽑아 반쯤 잠기게 → 기름 막 밑에 있어 같이 물듦
+    /// </summary>
+    float BuildOil(SushiCatalog.Part sauce, Mesh neta, Bounds nb, float cx, float halfW, float halfL, float top, int seed)
+    {
+        var rng = new System.Random(seed ^ 0x0f0f);
+        float R(float min, float max) => min + (float)rng.NextDouble() * (max - min);
+        float cell = PourCell;
+        float minX = nb.min.x - cell, minZ = nb.min.z - cell;
+        int NX = Mathf.CeilToInt((nb.size.x + cell * 2f) / cell) + 1;
+        int NZ = Mathf.CeilToInt((nb.size.z + cell * 2f) / cell) + 1;
+        var topH = RasterTop(neta, minX, minZ, cell, NX, NZ);
+        bool In(int x, int z) => x >= 0 && z >= 0 && x < NX && z < NZ && topH[x, z] > float.MinValue;
+
+        // 1) 떨어뜨린 양: 길이 방향으로 지나가며 흔들리는 줄기 2개 + 큰 방울
+        var amt = new float[NX, NZ];
+        void Splat(float px, float pz, float r, float a)
+        {
+            int x0 = Mathf.Max(0, (int)((px - minX - r * 2f) / cell)), x1 = Mathf.Min(NX - 1, (int)((px - minX + r * 2f) / cell) + 1);
+            int z0 = Mathf.Max(0, (int)((pz - minZ - r * 2f) / cell)), z1 = Mathf.Min(NZ - 1, (int)((pz - minZ + r * 2f) / cell) + 1);
+            float inv = 1f / (r * r);
+            for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
+            {
+                if (!In(x, z)) continue;
+                float dx = minX + x * cell - px, dz = minZ + z * cell - pz;
+                amt[x, z] += a * Mathf.Exp(-(dx * dx + dz * dz) * inv);
+            }
+        }
+        float r0 = halfW * 0.12f;
+        for (int s = 0; s < 2; s++)
+        {
+            float off = (s == 0 ? -1f : 1f) * halfW * R(0.15f, 0.35f), ph = R(0f, 6.28f);
+            for (int k = 0; k < 60; k++)
+            {
+                float t = k / 59f;
+                float x = cx + off + halfW * 0.18f * Mathf.Sin(t * 9f + ph);
+                float z = nb.center.z + Mathf.Lerp(-0.75f, 0.75f, t) * halfL;
+                Splat(x, z, r0 * Mathf.Lerp(0.6f, 1.3f, ValueNoise(t * 8f + s * 5f, seed)), 1f);
+            }
+        }
+        for (int i = 0; i < 6; i++) Splat(cx + R(-0.6f, 0.6f) * halfW, nb.center.z + R(-0.7f, 0.7f) * halfL, r0 * R(1f, 1.8f), R(3f, 6f));
+        amt = BoxBlur(amt, NX, NZ, 1);
+
+        // 정규화 (상위 90%를 1로)
+        float Norm()
+        {
+            var vals = new List<float>();
+            for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) if (In(x, z) && amt[x, z] > 1e-4f) vals.Add(amt[x, z]);
+            if (vals.Count == 0) return 0f;
+            vals.Sort();
+            return 1f / Mathf.Max(vals[(int)(vals.Count * 0.9f)], 1e-5f);
+        }
+        float n0 = Norm();
+        if (n0 == 0f) return top;
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) amt[x, z] *= n0;
+
+        // 2) 흐름: 낙차가 있는 이웃으로 양의 일부를 보냄. 양 1 ≈ 높이 flowH (기름이 쌓이면 수면이 올라가 옆으로 번짐)
+        float flowH = halfW * 0.03f;
+        int[] ox4 = { 1, -1, 0, 0 }, oz4 = { 0, 0, 1, -1 };
+        for (int it = 0; it < OilFlowSteps; it++)
+        {
+            var next = (float[,])amt.Clone();
+            for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+            {
+                if (!In(x, z) || amt[x, z] <= 1e-4f) continue;
+                float s0 = topH[x, z] + amt[x, z] * flowH;
+                float drop = 0f;
+                var d = new float[4];
+                for (int k = 0; k < 4; k++)
+                {
+                    int nx = x + ox4[k], nz = z + oz4[k];
+                    if (!In(nx, nz)) continue;
+                    d[k] = Mathf.Max(0f, s0 - (topH[nx, nz] + amt[nx, nz] * flowH));
+                    drop += d[k];
+                }
+                if (drop <= 0f) continue;
+                float outAmt = amt[x, z] * 0.3f * Mathf.Clamp01(drop / (cell * 0.5f));
+                next[x, z] -= outAmt;
+                for (int k = 0; k < 4; k++) if (d[k] > 0f) next[x + ox4[k], z + oz4[k]] += outAmt * d[k] / drop;
+            }
+            amt = next;
+        }
+        amt = BoxBlur(amt, NX, NZ, 1);   // 칸 단위 흐름이 남기는 줄무늬(번갈아 쌓임) 제거
+
+        // 3) 두께 = 양. 가장자리는 노이즈 문턱으로 끊어 군데군데 맺힘
+        float H = halfW * OilThickRatio;
+        var thick = new float[NX, NZ];
+        var edge = new float[NX, NZ];
+        float maxA = 0f;
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+        {
+            edge[x, z] = -1f;
+            if (!In(x, z)) continue;
+            float px = minX + x * cell, pz = minZ + z * cell;
+            float n = Noise2(px / (r0 * 1.5f), pz / (r0 * 1.5f), seed + 21);
+            float e = amt[x, z] - (OilThreshold + (n - 0.5f) * 0.12f);
+            edge[x, z] = e;
+            if (e <= 0f) continue;
+            float a = Mathf.Min(amt[x, z], 2.5f);
+            // 고인 곳 가장자리가 둥글게 맺히고(메니스커스) 잔물결이 있어야 작은 하이라이트가 반짝임
+            float ripple = 0.75f + 0.25f * Noise2(px / (r0 * 0.5f), pz / (r0 * 0.5f), seed + 29);
+            thick[x, z] = H * a * Mathf.SmoothStep(0f, 1f, e / 0.1f) * ripple;
+            maxA = Mathf.Max(maxA, a);
+        }
+        if (maxA <= 0f) return top;
+        // 정점 색 A = 두께(0~1) → 셰이더 흡수량
+        float aMax = H * Mathf.Min(maxA, 2.5f);
+        var mesh = HeightfieldMesh("SauceOil", topH, thick, edge, NX, NZ, minX, minZ, cell,
+                                   th => new Color(1f, 1f, 1f, Mathf.Clamp01(th / Mathf.Max(aMax * 0.7f, 1e-6f))));
+        AddSauceMesh("SauceOil", mesh, sauce.color, null, catalog.sauceOilMaterial);
+
+        // 4) 고춧가루: 두꺼운 칸일수록 잘 뽑히게 (가중 추첨), 반쯤 잠기게
+        var cand = new List<Vector2Int>();
+        var weight = new List<float>();
+        float wSum = 0f;
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+            if (thick[x, z] > aMax * 0.25f) { cand.Add(new Vector2Int(x, z)); float w = thick[x, z] * thick[x, z]; weight.Add(w); wSum += w; }
+        Color[] flakeCols = { new Color(0.78f, 0.14f, 0.05f), new Color(0.35f, 0.05f, 0.03f), new Color(0.9f, 0.32f, 0.08f) };
+        for (int i = 0; i < OilFlakes && cand.Count > 0; i++)
+        {
+            float pick = R(0f, wSum), acc = 0f;
+            int ci = 0;
+            for (; ci < cand.Count - 1; ci++) { acc += weight[ci]; if (acc >= pick) break; }
+            var c = cand[ci];
+            float px = minX + c.x * cell + R(-0.5f, 0.5f) * cell, pz = minZ + c.y * cell + R(-0.5f, 0.5f) * cell;
+            float size = halfW * R(0.045f, 0.085f);
+            // 기름 면 위로 살짝 드러나게: 완전히 잠기면 고인 곳의 진한 흡수색에 묻혀 안 보임
+            Piece(coloredCube, "ChiliFlake", new Vector3(px, topH[c.x, c.y] + thick[c.x, c.y] + size * 0.04f, pz),
+                  new Vector3(size, size * 0.18f, size * R(0.5f, 0.9f)), flakeCols[i % flakeCols.Length],
+                  Quaternion.Euler(R(-12f, 12f), R(0f, 180f), R(-12f, 12f)));
+        }
+        return top + H;
     }
 
     /// <summary>네타 윗면을 격자에 래스터화: 칸 중심 위에서 내린 수직선이 만나는 가장 높은 점 (없으면 float.MinValue)</summary>

@@ -25,9 +25,10 @@ public class SushiCatalog : ScriptableObject
     /// Splash 표면에 퍼진 얼룩·흐른 자국 / Under 네타 밑 밥 위에 바름 (가장자리로 살짝 보임)
     /// Drizzle 짜서 얹은 두툼한 끈 (노즐 속도에 따라 굵기가 변하는 반타원 단면, 불투명 셰이더)
     /// Pour 묽게 부어 퍼진 층 (경로가 보이지 않고 가장자리가 불규칙한 웅덩이, 연어 마요 사진 참고)
+    /// Oil 맑은 기름막이 골에 고이고 고춧가루가 가라앉음 (칠리 오일)
     /// 저장 데이터(카탈로그 에셋)에 숫자로 들어가므로 뒤에만 추가.
     /// </summary>
-    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under, Drizzle, Pour }
+    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under, Drizzle, Pour, Oil }
 
     [Serializable]
     public class Part
@@ -78,6 +79,8 @@ public class SushiCatalog : ScriptableObject
     public Material sauceMaterial;
     [Tooltip("두툼한 소스 머티리얼 (Sushi/SauceThick: 불투명 + 랩 라이팅 + 투 로브 광택) — Drizzle 방식용")]
     public Material sauceThickMaterial;
+    [Tooltip("맑은 기름 머티리얼 (Sushi/SauceOil: 두께에 따른 흡수 곱하기 + 광택 더하기) — Oil 방식용")]
+    public Material sauceOilMaterial;
 
     public List<Part> PartsOf(Slot slot) => slot switch
     {

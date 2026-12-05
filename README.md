@@ -14,10 +14,10 @@
 - 내 초밥은 레일(컨베이어)을 따라 앞으로 흘러가며, **좌우 이동·점프·대시**로 길을 만든다.
 - **신선도**가 시간이 지날수록 떨어진다 → 레일 위 **간장 종지**를 먹어 회복. 0이 되면 "초밥이 상했어요!"
 - 손님이 **젓가락**으로 레일 위 초밥을 집어 간다 → 경고 표시를 보고 피하지 못하면 "젓가락에 잡혔어요!"
-- 다른 초밥(AI)에 부딪히면 신선도가 깎이고, 앞 초밥 바로 뒤에서 아슬아슬하게 피하면 **아슬아슬 회피** 점수 + 콤보
+- 다른 초밥(AI)에 **뒤나 옆에서 닿으면** 부딪힘: 신선도가 깎이고 내 초밥이 잠시 **깜빡이며 모든 충돌을 무시**(멈추지 않고 통과). 앞 초밥 바로 뒤에서 아슬아슬하게 피하면 **아슬아슬 회피** 점수 + 콤보
 - 시간이 갈수록 난이도가 올라감(신선도 감소 가속, 초밥·손님 증가, 젓가락 빨라짐) → 게임은 언젠가 반드시 끝남
 - 점수 = **생존 점수**(초당, 단계별 배율) + **아슬아슬 회피 점수**. 맵별 최고 기록 저장
-- 한 판이 끝나면 점수·생존 시간에 따라 **밥알**(재화)을 받는다 → 결과 화면의 **초밥 꾸미기**에서 재료(연어·계란·참치·소고기)와 토핑(깨·쪽파·날치알)을 사서 장착. 외형만 바뀌고 레이싱 성능은 모두 같다
+- 레일 위에 줄지어 놓인 **밥알**(재화)을 지나가며 먹는다 (점프 중에도 먹음). 판이 끝나면 먹은 만큼 지갑에 들어감 → 결과 화면의 **초밥 꾸미기**에서 재료(연어·계란·참치·소고기)와 토핑(깨·쪽파·날치알)을 사서 장착. 외형만 바뀌고 레이싱 성능은 모두 같다
 
 ## 조작
 
@@ -67,13 +67,13 @@ Assets/
     Track/       RailPath(스플라인 래퍼), 레일 바닥·난간 메시 생성, 컨베이어 스크롤
     Sushi/       SushiMover(이동 엔진), PlayerSushiInput / AISushiBrain(조종), Freshness, BumpDamage, RailTraffic
     Hazards/     ChopstickHazard(젓가락 상태 머신), CustomerPresence
-    Items/       간장 종지 + 배치기
+    Items/       간장 종지 + 배치기, RiceGrainField(레일 위 밥알 배치·획득)
     Spawning/    SushiPool(오브젝트 풀), ChefSpawner(쉐프가 초밥 추가)
     Difficulty/  DifficultyProfile(데이터), DifficultyDirector(시간에 따라 값 적용)
     Camera/      카메라 목표점, 대시 시야각 효과
     UI/          GameHud, ResultScreen, HudPopup, CustomizePanel(꾸미기 화면)
     Features/    떼어 낼 수 있는 점수 모듈 (CloseCall = 아슬아슬 회피, Survival = 생존 점수)
-    Economy/     Wallet(밥알 지갑, 로컬 저장), GameReward(판이 끝나면 밥알 지급)
+    Economy/     Wallet(밥알 지갑, 로컬 저장), GameReward(이번 판에 먹은 밥알을 세어 판이 끝나면 입금)
     Customize/   SushiCatalog(부품 데이터), SushiLoadout(소유·장착 저장), SushiAppearance(외형 조립), SushiPreview(미리보기)
   Data/Maps/M1_Prototype/         맵별 난이도 데이터
   Data/Customize/SushiCatalog      꾸미기 부품 목록 (가격·색·모양 — 부품 추가는 이 에셋에만)

@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SushiCatalog
   partMaterial: {fileID: 2100000, guid: f11b48b9dc8b68245be9ed946aa3a917, type: 2}
   riceColor: {r: 0.97, g: 0.96, b: 0.92, a: 1}
-  riceMesh: {fileID: 1050908021570271116, guid: 923c313ec8107d544b0af1e5469236f1, type: 3}
+  riceMesh: {fileID: 1355511955348217091, guid: 923c313ec8107d544b0af1e5469236f1, type: 3}
   riceMaterial: {fileID: 2100000, guid: a253da3fc5d8bb34fa59fc7ab00acae7, type: 2}
   riceModelYaw: 90
   cores:

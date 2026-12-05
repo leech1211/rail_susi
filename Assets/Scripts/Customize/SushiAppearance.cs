@@ -20,6 +20,9 @@ public class SushiAppearance : MonoBehaviour
     [SerializeField] Vector3 bodySize = Vector3.zero;
 
     const string PartsName = "AppearanceParts";
+    // 네타 모델 상자: 높이(초밥 높이 대비)와 밥 윗부분과 겹치는 깊이 — 아치 모양 네타가 밥을 덮도록
+    const float NetaModelHeight = 0.5f;
+    const float NetaModelOverlap = 0.2f;
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
     static Mesh cubeMesh, sphereMesh, cylinderMesh;
@@ -81,10 +84,22 @@ public class SushiAppearance : MonoBehaviour
         float riceH = h * 0.64f;
         var riceCenter = new Vector3(0f, bottom + riceH * 0.5f, 0f);
         var riceSize = new Vector3(w * 0.84f, riceH, l * 0.86f);
-        if (catalog.riceMesh != null) Rice(riceCenter, riceSize);
+        if (catalog.riceMesh != null)
+            FitMesh("Rice", catalog.riceMesh, catalog.riceMaterial, catalog.riceModelYaw, riceCenter, riceSize);
         else Box("Rice", riceCenter, riceSize, catalog.riceColor);
 
-        // 네타: 밥 위를 덮고 앞뒤·양옆으로 살짝 늘어짐
+        // 네타 모델: 밥 윗부분을 감싸며 앞뒤로 늘어지는 아치 → 상자 아랫부분을 밥 윗부분과 겹친다
+        if (core != null && core.mesh != null)
+        {
+            float coreH = h * NetaModelHeight;
+            float coreBottom = bottom + riceH - h * NetaModelOverlap;
+            FitMesh("Core", core.mesh, core.material, core.modelYaw,
+                    new Vector3(0f, coreBottom + coreH * 0.5f, 0f), new Vector3(w * 0.96f, coreH, l * 1.08f));
+            if (topping != null) BuildTopping(topping, coreBottom + coreH - 0.02f, w, l);
+            return;
+        }
+
+        // 네타 (모델 없을 때 도형): 밥 위를 덮고 앞뒤·양옆으로 살짝 늘어짐
         float netaH = h * 0.2f;
         float netaY = bottom + riceH + netaH * 0.5f - 0.01f;
         Color coreColor = core != null ? core.color : Color.gray;
@@ -135,26 +150,26 @@ public class SushiAppearance : MonoBehaviour
     }
 
     /// <summary>
-    /// 밥 메쉬를 넣고, 메쉬 경계를 재서 주어진 상자(center, size)에 꼭 맞게 늘린다.
+    /// 부품 메쉬(밥·네타 모델)를 넣고, 메쉬 경계를 재서 주어진 상자(center, size)에 꼭 맞게 늘린다.
     /// → 모델 원본 크기·원점이 어떻든 초밥 크기 설정만 따르므로 모델을 바꿔 끼워도 코드 수정 없음.
     /// 색은 텍스처 그대로 (MaterialPropertyBlock 안 씀).
     /// </summary>
-    void Rice(Vector3 center, Vector3 size)
+    void FitMesh(string name, Mesh mesh, Material material, float yaw, Vector3 center, Vector3 size)
     {
         // 크기를 맞출 바깥 묶음(fit) → 긴 쪽을 Z로 돌린 메쉬
-        var fit = new GameObject("Rice").transform;
+        var fit = new GameObject(name).transform;
         fit.SetParent(parts, false);
-        var go = new GameObject("RiceMesh");
+        var go = new GameObject(name + "Mesh");
         go.layer = visual.gameObject.layer;
         var t = go.transform;
         t.SetParent(fit, false);
-        var rot = Quaternion.Euler(0f, catalog.riceModelYaw, 0f);
+        var rot = Quaternion.Euler(0f, yaw, 0f);
         t.localRotation = rot;
-        go.AddComponent<MeshFilter>().sharedMesh = catalog.riceMesh;
-        go.AddComponent<MeshRenderer>().sharedMaterial = catalog.riceMaterial != null ? catalog.riceMaterial : catalog.partMaterial;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = material != null ? material : catalog.partMaterial;
 
         // 회전 후 경계 (y축 회전이라 8개 꼭짓점을 돌려 다시 감싼다)
-        var mb = catalog.riceMesh.bounds;
+        var mb = mesh.bounds;
         var b = new Bounds(rot * mb.center, Vector3.zero);
         for (int i = 0; i < 8; i++)
             b.Encapsulate(rot * (mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));

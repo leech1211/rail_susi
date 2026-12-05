@@ -29,6 +29,14 @@ public class SushiCatalog : ScriptableObject
         public Color stripeColor = new Color(1f, 1f, 1f, 0f);
         [Tooltip("토핑 전용")]
         public ToppingShape shape;
+
+        [Header("모델 (있으면 도형 대신 사용 — 코어 재료)")]
+        [Tooltip("GLB 안의 메쉬만 참조 (GLB 내장 2048 텍스처가 웹 빌드에 딸려 들어가지 않게)")]
+        public Mesh mesh;
+        [Tooltip("추출·축소한 텍스처를 쓴 별도 머티리얼 (M_*)")]
+        public Material material;
+        [Tooltip("모델의 긴 쪽이 초밥 진행 방향(Z)이 되도록 돌리는 각도")]
+        public float modelYaw = 0f;
     }
 
     [Tooltip("모든 부품이 같이 쓰는 머티리얼 (색은 MaterialPropertyBlock으로)")]

@@ -2,6 +2,7 @@
 // - 반투명 + 강한 하이라이트 → 간장·타레의 윤기
 // - 정점 색 알파로 진하기를 조절 → 밥으로 흘러 번지는 자국을 메쉬 하나로 표현 (텍스처 없음)
 // - 색은 MaterialPropertyBlock(_BaseColor)으로 소스마다 바꿈 → 머티리얼 에셋 1개
+// - _MaskTex(알파 무늬): 붓자국·기름 얼룩처럼 메쉬보다 촘촘한 무늬 (코드로 만든 텍스처를 MaterialPropertyBlock으로)
 Shader "Sushi/SauceGlaze"
 {
     Properties
@@ -9,6 +10,7 @@ Shader "Sushi/SauceGlaze"
         _BaseColor ("Color (A = 진하기)", Color) = (0.35, 0.17, 0.05, 0.7)
         _Gloss ("Gloss", Range(8, 256)) = 72
         _SpecStrength ("Specular", Range(0, 2)) = 0.9
+        _MaskTex ("Mask (A)", 2D) = "white" {}
     }
     SubShader
     {
@@ -29,10 +31,14 @@ Shader "Sushi/SauceGlaze"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            TEXTURE2D(_MaskTex);
+            SAMPLER(sampler_MaskTex);
+
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 half _Gloss;
                 half _SpecStrength;
+                float4 _MaskTex_ST;
             CBUFFER_END
 
             struct Attributes
@@ -40,6 +46,7 @@ Shader "Sushi/SauceGlaze"
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 half4 color : COLOR;
+                float2 uv : TEXCOORD0;
             };
 
             struct Varyings
@@ -47,6 +54,7 @@ Shader "Sushi/SauceGlaze"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
+                float2 uv : TEXCOORD2;
                 half4 color : COLOR;
             };
 
@@ -58,6 +66,7 @@ Shader "Sushi/SauceGlaze"
                 o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(i.normalOS);
                 o.color = i.color;
+                o.uv = i.uv;
                 return o;
             }
 
@@ -72,6 +81,7 @@ Shader "Sushi/SauceGlaze"
                 half spec = pow(saturate(dot(n, h)), _Gloss) * _SpecStrength;
 
                 half4 c = _BaseColor * i.color;
+                c.a *= SAMPLE_TEXTURE2D(_MaskTex, sampler_MaskTex, i.uv).a;
                 half3 col = c.rgb * (SampleSH(n) + light.color * ndl * 0.85) + light.color * spec * c.a;
                 return half4(col, saturate(c.a + spec * c.a));
             }

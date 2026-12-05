@@ -36,6 +36,7 @@ public class SushiAppearance : MonoBehaviour
     readonly List<Mesh> generatedMeshes = new();
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
+    static readonly int MaskTexId = Shader.PropertyToID("_MaskTex");
     static Mesh cubeMesh, sphereMesh, cylinderMesh;
     // 소스 셰이더는 정점 색 알파를 쓰므로 정점 색(흰색)을 넣은 복사본
     static Mesh coloredCube, coloredSphere;
@@ -142,17 +143,12 @@ public class SushiAppearance : MonoBehaviour
             top += 0.008f;
         }
 
-        // 도형 네타: 윗면이 평평한 상자 → 코팅은 얇은 상자, 높이는 상수
+        // 도형 네타: 윗면 모양의 평면 메쉬(그리지 않음)를 만들어 모델 네타와 같은 소스 코드를 쓴다
         if (sauce != null && sauce.sauceStyle != SushiCatalog.SauceStyle.None && catalog.sauceMaterial != null)
         {
-            var coreLen = l * 1.03f * netaLength;
-            if (sauce.sauceStyle is SushiCatalog.SauceStyle.Brush or SushiCatalog.SauceStyle.Drip)
-                SaucePiece("SauceCoat", coloredCube, new Vector3(0f, top + 0.002f, 0f),
-                           new Vector3(w * 1.02f + 0.004f, 0.005f, coreLen + 0.004f), sauce.color);
-            float flatTop = top;
+            var topPlane = FlatTop(w * 1.02f, l * 1.03f * netaLength, top);
             var riceM0 = catalog.riceMesh != null ? FitMatrix(catalog.riceMesh, catalog.riceModelYaw, riceCenter, riceSize) : Matrix4x4.identity;
-            top = BuildSauce(sauce, null, (x, z) => Mathf.Abs(x) <= w * 0.51f && Mathf.Abs(z) <= coreLen * 0.5f ? flatTop : float.MinValue,
-                             top, catalog.riceMesh, riceM0, riceCenter, riceSize);
+            top = BuildSauce(sauce, topPlane, TopSampler(topPlane), top, catalog.riceMesh, riceM0, riceCenter, riceSize);
         }
 
         if (topping != null) BuildTopping(topping, top, w, l);
@@ -162,81 +158,83 @@ public class SushiAppearance : MonoBehaviour
     // 디자인 문서 2.6: 소스 = 「바르는 방식 × 색·광택」. 모델 없이 네타·밥 메쉬에서 코드로 만든다 (0크레딧).
 
     const float SauceCoatOffset = 0.0025f;   // 코팅을 네타 표면 위로 띄우는 거리 (깜빡임 방지)
-    const float SauceLineRadius = 0.021f;    // 지그재그 줄 굵기 (반지름, m)
 
     /// <summary>
     /// 소스를 붙이고, 토핑을 올릴 새 윗면 높이를 돌려준다.
-    /// neta: 부품 좌표로 옮긴(처진) 네타 메쉬 — 있으면 코팅을 그 모양 그대로 덮는다. 없으면 도형 네타(코팅은 호출한 쪽에서).
+    /// neta: 부품 좌표로 옮긴(처진) 네타 메쉬. 도형 네타는 윗면 평면 메쉬(FlatTop)를 넘긴다.
     /// topAt(x, z): 네타 윗면 높이 (네타 밖이면 float.MinValue)
+    /// 1차 검토 피드백(디자인 문서 2.6 ⑤): 「무엇을 했는지」가 한눈에 읽히도록 과장한다.
     /// </summary>
     float BuildSauce(SushiCatalog.Part sauce, Mesh neta, System.Func<float, float, float> topAt, float top,
                      Mesh rice, Matrix4x4 riceM, Vector3 riceCenter, Vector3 riceSize)
     {
-        if (sauce == null || sauce.sauceStyle == SushiCatalog.SauceStyle.None || catalog.sauceMaterial == null) return top;
+        if (sauce == null || sauce.sauceStyle == SushiCatalog.SauceStyle.None || catalog.sauceMaterial == null || neta == null) return top;
         EnsureMeshes();
-        var rng = new System.Random(sauce.id.GetHashCode());
+        int seed = sauce.id.GetHashCode();
+        var rng = new System.Random(seed);
         float R(float min, float max) => min + (float)rng.NextDouble() * (max - min);
 
-        // 네타 윗면이 있는 범위 (줄·점을 그 안에만 놓기 위해)
-        Bounds nb = neta != null ? neta.bounds : new Bounds(Vector3.zero, Vector3.zero);
-        float halfW, halfL;
-        if (neta != null) { halfW = nb.extents.x; halfL = nb.extents.z; }
-        else { halfW = 0f; halfL = 0f; while (halfW < 2f && topAt(halfW + 0.01f, 0f) > float.MinValue) halfW += 0.01f; while (halfL < 3f && topAt(0f, halfL + 0.01f) > float.MinValue) halfL += 0.01f; }
+        Bounds nb = neta.bounds;
+        float halfW = nb.extents.x, halfL = nb.extents.z;
         // 가운데는 밥 기준 (처진 네타는 앞뒤가 비대칭이라 경계 중심이 한쪽으로 쏠림)
         float cx = riceCenter.x, cz = riceCenter.z;
-        // 처진 끝부분은 아래로 꺾여 있어 줄이 흘러내려 보이므로 밥 위쪽(가운데)에 집중
-        float spanL = Mathf.Min(halfL, riceSize.z * 0.5f) * 0.82f;
-        float spanW = halfW * 0.62f;
         float Top(float x, float z) { float t = topAt(x, z); return t > float.MinValue ? t : top; }
 
         switch (sauce.sauceStyle)
         {
             case SushiCatalog.SauceStyle.Brush:
-                if (neta != null) AddSauceMesh("SauceCoat", Coat(neta), sauce.color);
+                // 붓자국: 시작은 진하고 끝은 마른 붓처럼 갈라진 한 획 (네타 길이 방향)
+                AddSauceMesh("SauceBrush", Coat(neta), sauce.color, BrushMask());
                 return top + 0.002f;
 
             case SushiCatalog.SauceStyle.Drip:
-                if (neta != null) AddSauceMesh("SauceCoat", Coat(neta), sauce.color);
-                // 밥에 스며든 자국은 코팅보다 진하게 (흰 밥 위라 옅으면 안 보임)
+                AddSauceMesh("SauceCoat", Coat(neta), sauce.color, null);
+                // 밥은 네타 바로 아래 밥알 사이만 살짝 물든 정도 (구이 초밥 사진 참고)
                 if (rice != null)
                 {
-                    var stain = sauce.color; stain.a = Mathf.Max(stain.a, 0.9f);
-                    AddSauceMesh("SauceStain", RiceStain(rice, riceM, riceCenter, riceSize, sauce.id.GetHashCode()), stain);
+                    // 번짐 진하기는 코팅과 따로 (흰 밥 위라 너무 옅으면 안 보이고, 진하면 밥이 소스에 덮인 듯 보임)
+                    var stain = sauce.color; stain.a = 0.9f;
+                    AddSauceMesh("SauceStain", RiceStain(rice, riceM, riceCenter, riceSize, seed), stain, null);
                 }
                 return top + 0.002f;
 
+            case SushiCatalog.SauceStyle.Splash:
+                // 표면을 따라 퍼진 얼룩·고임·흐른 자국 (소스 뿌린 만두 사진 참고)
+                AddSauceMesh("SauceSplash", Coat(neta), sauce.color, SplashMask(seed));
+                return top + 0.002f;
+
+            case SushiCatalog.SauceStyle.Under:
+                // 네타 밑 밥 윗면에 바른 층 → 네타 가장자리(앞뒤 끝 쪽) 아래로 조금 보인다
+                if (rice != null) AddSauceMesh("SauceUnder", UnderLayer(rice, riceM, riceCenter, riceSize, seed), sauce.color, null);
+                return top;
+
             case SushiCatalog.SauceStyle.Zigzag:
             {
-                // 왼쪽 → 오른쪽을 오가며 앞뒤로 진행하는 줄 (꺾이는 곳은 살짝 둥글게)
-                const int Zigs = 5, Steps = 14;
+                // 가는 줄을 촘촘하게 여러 번 가로질러 뿌림. 네타 폭보다 넓게 → 가장자리에서 아래로 흘러내림
+                // 처진 끝은 폭이 좁아지므로 위치(z)마다 실제 네타 폭을 재서 그보다 살짝만 넓게
+                const int Zigs = 14, Steps = 10;
+                float spanL = halfL * 0.86f;
                 var pts = new List<Vector3>();
                 for (int k = 0; k <= Zigs * Steps; k++)
                 {
                     float t = k / (float)(Zigs * Steps);
-                    float seg = t * Zigs;
-                    float tri = 1f - Mathf.Abs(seg % 2f - 1f);              // 0→1→0 삼각파
-                    float x = cx + Mathf.Lerp(-spanW, spanW, Mathf.SmoothStep(0f, 1f, tri));
-                    float z = cz + Mathf.Lerp(-spanL, spanL, t);
-                    pts.Add(new Vector3(x, Top(x, z) + SauceLineRadius * 0.55f, z));
+                    float tri = 1f - Mathf.Abs(t * Zigs % 2f - 1f);   // 0→1→0 삼각파
+                    float z = nb.center.z + Mathf.Lerp(-spanL, spanL, t);
+                    float side = Mathf.SmoothStep(0f, 1f, tri) * 2f - 1f;   // -1 ~ 1
+                    float edge = LocalHalfWidth(topAt, cx, z, side, halfW);
+                    float x = cx + side * edge * 1.06f + R(-0.004f, 0.004f);
+                    pts.Add(new Vector3(x, DrapedTop(topAt, x, z, cx, halfW, top) + SauceThinRadius * 0.5f, z));
                 }
-                // 높이 표가 격자 단위라 계단처럼 튐 → 이웃 점 높이로 부드럽게 (가라앉지 않게 최고값 쪽으로)
-                var ys = new float[pts.Count];
-                for (int k = 0; k < pts.Count; k++)
-                {
-                    float sum = 0f; int cnt = 0;
-                    for (int o = -4; o <= 4; o++) { int j = Mathf.Clamp(k + o, 0, pts.Count - 1); sum += pts[j].y; cnt++; }
-                    ys[k] = Mathf.Max(sum / cnt, pts[k].y - SauceLineRadius * 0.4f);
-                }
-                for (int k = 0; k < pts.Count; k++) pts[k] = new Vector3(pts[k].x, ys[k], pts[k].z);
-                AddSauceMesh("SauceLine", Tube(pts, SauceLineRadius, 7), sauce.color);
-                return top + SauceLineRadius;
+                SmoothHeights(pts, SauceThinRadius);
+                AddSauceMesh("SauceLine", Tube(pts, SauceThinRadius, 6), sauce.color, null);
+                return top + SauceThinRadius;
             }
 
             case SushiCatalog.SauceStyle.Dots:
                 for (int i = 0; i < 5; i++)
                 {
-                    float z = cz + Mathf.Lerp(-spanL, spanL, (i + 0.5f) / 5f) + R(-0.02f, 0.02f);
-                    float x = cx + (i % 2 == 0 ? -1f : 1f) * spanW * R(0.2f, 0.6f);
+                    float z = cz + Mathf.Lerp(-halfL, halfL, (i + 0.5f) / 5f) * 0.6f;
+                    float x = cx + (i % 2 == 0 ? -1f : 1f) * halfW * R(0.1f, 0.4f);
                     float r = R(0.022f, 0.032f);
                     SaucePiece("SauceDot", coloredSphere, new Vector3(x, Top(x, z) + r * 0.25f, z), new Vector3(r * 2f, r * 0.9f, r * 2f), sauce.color);
                 }
@@ -244,8 +242,6 @@ public class SushiAppearance : MonoBehaviour
 
             case SushiCatalog.SauceStyle.Dollop:
             {
-                // 소프트아이스크림처럼 작아지며 3단으로 쌓인 덩어리
-                // 둥근 덩어리 밑면이 표면에 살짝 파묻히게
                 float y = Top(cx, cz) - 0.004f;
                 float[] radii = { 0.075f, 0.055f, 0.032f };
                 foreach (var r in radii)
@@ -257,6 +253,69 @@ public class SushiAppearance : MonoBehaviour
             }
         }
         return top;
+    }
+
+    const float SauceThinRadius = 0.014f;   // 뿌린 줄 굵기 (반지름, m)
+
+    /// <summary>네타 위 높이. 네타 밖(가장자리 너머)이면 가장자리 높이에서 벗어난 거리만큼 아래로 → 줄이 흘러내림</summary>
+    static float DrapedTop(System.Func<float, float, float> topAt, float x, float z, float cx, float halfW, float fallback)
+    {
+        float t = topAt(x, z);
+        if (t > float.MinValue) return t;
+        // 가운데 쪽으로 조금씩 들어가며 가장자리를 찾는다
+        for (float s = 0.96f; s > 0.3f; s -= 0.04f)
+        {
+            float xi = cx + (x - cx) * s;
+            t = topAt(xi, z);
+            if (t > float.MinValue) return t - Mathf.Min(Mathf.Abs(x - xi) * 1.6f, 0.025f);
+        }
+        return fallback;
+    }
+
+    /// <summary>z 위치에서 네타 가장자리까지의 거리 (side 쪽 방향으로 바깥까지 걸어 나가며 잼)</summary>
+    static float LocalHalfWidth(System.Func<float, float, float> topAt, float cx, float z, float side, float maxHalf)
+    {
+        float dir = side < 0f ? -1f : 1f, d = 0f;
+        while (d < maxHalf && topAt(cx + dir * (d + 0.01f), z) > float.MinValue) d += 0.01f;
+        return Mathf.Max(d, 0.02f);
+    }
+
+    /// <summary>줄 높이를 이웃 점과 섞어 매끄럽게 (가라앉지 않게 아래로는 조금만)</summary>
+    static void SmoothHeights(List<Vector3> pts, float r)
+    {
+        var ys = new float[pts.Count];
+        for (int k = 0; k < pts.Count; k++)
+        {
+            float sum = 0f; int cnt = 0;
+            for (int o = -2; o <= 2; o++) { int j = Mathf.Clamp(k + o, 0, pts.Count - 1); sum += pts[j].y; cnt++; }
+            ys[k] = Mathf.Max(sum / cnt, pts[k].y - r * 0.4f);
+        }
+        for (int k = 0; k < pts.Count; k++) pts[k] = new Vector3(pts[k].x, ys[k], pts[k].z);
+    }
+
+    /// <summary>도형 네타의 윗면 평면 (그리지 않고 소스 계산용): 폭 w × 길이 len, 높이 y</summary>
+    Mesh FlatTop(float w, float len, float y)
+    {
+        const int NX = 12, NZ = 16;
+        var verts = new Vector3[(NX + 1) * (NZ + 1)];
+        var normals = new Vector3[verts.Length];
+        for (int z = 0; z <= NZ; z++) for (int x = 0; x <= NX; x++)
+        {
+            verts[z * (NX + 1) + x] = new Vector3((x / (float)NX - 0.5f) * w, y, (z / (float)NZ - 0.5f) * len);
+            normals[z * (NX + 1) + x] = Vector3.up;
+        }
+        var tris = new List<int>();
+        for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++)
+        {
+            int i = z * (NX + 1) + x;
+            tris.Add(i); tris.Add(i + NX + 1); tris.Add(i + 1);
+            tris.Add(i + 1); tris.Add(i + NX + 1); tris.Add(i + NX + 2);
+        }
+        var m = new Mesh { name = "FlatTop", vertices = verts, normals = normals };
+        m.SetTriangles(tris, 0);
+        m.RecalculateBounds();
+        generatedMeshes.Add(m);
+        return m;
     }
 
     /// <summary>
@@ -290,58 +349,214 @@ public class SushiAppearance : MonoBehaviour
         };
     }
 
-    /// <summary>붓질 코팅: 네타 중 위를 향한 면만 복사해 표면 위로 살짝 띄운다. 옆면으로 갈수록 옅어짐 (정점 알파).</summary>
+    /// <summary>
+    /// 네타 윗면 껍데기: 위를 향한 면만 복사해 표면 위로 살짝 띄운다. 옆면으로 갈수록 옅어짐 (정점 알파).
+    /// UV는 위에서 본 평면 투영 — u = 길이 방향(0~1), v = 폭 방향(0~1) → 붓자국·얼룩 무늬 텍스처를 그대로 입힌다.
+    /// </summary>
     Mesh Coat(Mesh neta)
     {
         var verts = neta.vertices;
         var normals = neta.normals;
+        var b = neta.bounds;
         var colors = new Color[verts.Length];
+        var uvs = new Vector2[verts.Length];
         for (int i = 0; i < verts.Length; i++)
         {
             float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 0.55f, normals[i].y));
             colors[i] = new Color(1f, 1f, 1f, a);
+            uvs[i] = new Vector2((verts[i].z - b.min.z) / Mathf.Max(b.size.z, 1e-4f), (verts[i].x - b.min.x) / Mathf.Max(b.size.x, 1e-4f));
             verts[i] += normals[i] * SauceCoatOffset;
         }
-        return ShellMesh(neta.name + "_Coat", verts, normals, colors, neta.triangles);
+        var mesh = ShellMesh(neta.name + "_Coat", verts, normals, colors, neta.triangles);
+        mesh.uv = uvs;
+        return mesh;
     }
 
-    /// <summary>
-    /// 밥 번짐: 밥 메쉬를 복사해 윗부분(네타 바로 아래)은 진하게, 아래로 갈수록 옅게.
-    /// 둘레를 따라 번진 길이가 들쭉날쭉하게 → 소스가 줄줄이 흘러내린 자국처럼 보인다.
-    /// </summary>
-    Mesh RiceStain(Mesh rice, Matrix4x4 riceM, Vector3 riceCenter, Vector3 riceSize, int seed)
+    /// <summary>밥 메쉬를 부품 좌표로 옮기고, 꼭대기 높이·둘레 각도를 함께 돌려준다 (번짐·밑에 바르기 공용)</summary>
+    void RiceShell(Mesh rice, Matrix4x4 riceM, out Vector3[] verts, out Vector3[] normals, out float topY)
     {
         var src = rice.vertices;
         var srcN = rice.normals;
         var nM = riceM.inverse.transpose;
-        var verts = new Vector3[src.Length];
-        var normals = new Vector3[src.Length];
-        float topY = float.MinValue;
+        verts = new Vector3[src.Length];
+        normals = new Vector3[src.Length];
+        topY = float.MinValue;
         for (int i = 0; i < src.Length; i++)
         {
             verts[i] = riceM.MultiplyPoint3x4(src[i]);
             normals[i] = nM.MultiplyVector(srcN[i]).normalized;
             topY = Mathf.Max(topY, verts[i].y);
         }
+    }
 
-        // 둘레 각도별 흘러내린 길이: 저주파 사인 몇 개를 겹친 값 (소스마다 같은 모양)
+    static float Hash01(int x)
+    {
+        unchecked { x = (x << 13) ^ x; return ((x * (x * x * 15731 + 789221) + 1376312589) & 0x7fffffff) / 2147483647f; }
+    }
+
+    /// <summary>
+    /// 밥 번짐 (1차 피드백: 너무 심함 → 구이 초밥 사진처럼).
+    /// 네타 바로 아래 밥 윗부분만 옅게 물들고, 정점마다 진하기가 달라 밥알 사이에 스민 듯 얼룩덜룩하게.
+    /// </summary>
+    Mesh RiceStain(Mesh rice, Matrix4x4 riceM, Vector3 riceCenter, Vector3 riceSize, int seed)
+    {
+        RiceShell(rice, riceM, out var verts, out var normals, out float topY);
         var rng = new System.Random(seed);
-        float p1 = (float)rng.NextDouble() * 6.28f, p2 = (float)rng.NextDouble() * 6.28f, p3 = (float)rng.NextDouble() * 6.28f;
+        float p1 = (float)rng.NextDouble() * 6.28f, p2 = (float)rng.NextDouble() * 6.28f;
         float hw = riceSize.x * 0.5f, hl = riceSize.z * 0.5f, H = riceSize.y;
         var colors = new Color[verts.Length];
         for (int i = 0; i < verts.Length; i++)
         {
             var v = verts[i];
             float ang = Mathf.Atan2((v.z - riceCenter.z) / hl, (v.x - riceCenter.x) / hw);
-            float n = 0.5f + 0.25f * Mathf.Sin(ang * 3f + p1) + 0.17f * Mathf.Sin(ang * 7f + p2) + 0.08f * Mathf.Sin(ang * 13f + p3);
-            // 밥 윗부분 약 30~40%는 네타에 가려지므로 그 아래까지 내려와야 보인다 → 길이는 높이의 55~105%
-            float drip = H * Mathf.Lerp(0.55f, 1.05f, Mathf.Clamp01(n));
+            float n = 0.5f + 0.3f * Mathf.Sin(ang * 3f + p1) + 0.2f * Mathf.Sin(ang * 8f + p2);
+            // 처진 네타가 밥 옆면 위쪽 약 60%를 덮으므로(측정값), 그 가장자리 바로 아래 띠만 보이게: 높이의 75~95%
+            float reach = H * Mathf.Lerp(0.75f, 0.95f, Mathf.Clamp01(n));
             float depth = topY - v.y;
-            float a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(drip * 0.7f, drip, depth));
+            float a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(reach * 0.72f, reach, depth));
+            a *= Mathf.Lerp(0.3f, 1f, Hash01(i * 7 + seed));    // 밥알마다 다르게 물듦
             colors[i] = new Color(1f, 1f, 1f, a);
             verts[i] += normals[i] * 0.002f;
         }
         return ShellMesh(rice.name + "_Stain", verts, normals, colors, rice.triangles);
+    }
+
+    /// <summary>
+    /// 밑에 바르기 (와사비): 밥 윗면에 두툼한 층. 네타에 거의 가려지고 앞뒤 끝 쪽만 조금 더 내려와 보인다.
+    /// </summary>
+    Mesh UnderLayer(Mesh rice, Matrix4x4 riceM, Vector3 riceCenter, Vector3 riceSize, int seed)
+    {
+        RiceShell(rice, riceM, out var verts, out var normals, out float topY);
+        var rng = new System.Random(seed);
+        float p1 = (float)rng.NextDouble() * 6.28f;
+        float hw = riceSize.x * 0.5f, hl = riceSize.z * 0.5f, H = riceSize.y;
+        var colors = new Color[verts.Length];
+        for (int i = 0; i < verts.Length; i++)
+        {
+            var v = verts[i];
+            float zn = Mathf.Abs(v.z - riceCenter.z) / hl;             // 0 가운데 ~ 1 앞뒤 끝
+            float ang = Mathf.Atan2((v.z - riceCenter.z) / hl, (v.x - riceCenter.x) / hw);
+            float reach = H * (0.30f + 0.16f * zn * zn + 0.03f * Mathf.Sin(ang * 5f + p1));
+            float depth = topY - v.y;
+            float a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(reach * 0.85f, reach, depth));
+            colors[i] = new Color(1f, 1f, 1f, a);
+            // 바른 페이스트 두께: 위쪽일수록 두툼하게 부풀림 (밥알 사이를 메움)
+            verts[i] += normals[i] * Mathf.Lerp(0.003f, 0.008f, a);
+        }
+        return ShellMesh(rice.name + "_Under", verts, normals, colors, rice.triangles);
+    }
+
+    // ── 무늬 텍스처 (코드로 생성, 한 번만 만들어 공유). u = 길이 방향, v = 폭 방향 ──
+
+    static Texture2D brushMask;
+    static readonly Dictionary<int, Texture2D> splashMasks = new();
+
+    static float ValueNoise(float x, int seed)
+    {
+        int i = Mathf.FloorToInt(x);
+        float f = x - i;
+        f = f * f * (3f - 2f * f);
+        return Mathf.Lerp(Hash01(i * 374761 + seed), Hash01((i + 1) * 374761 + seed), f);
+    }
+
+    /// <summary>
+    /// 붓자국 (1차 피드백: 붓질의 경로가 보여야 함, 먹 붓자국 사진 참고).
+    /// 한쪽 끝에서 진하고 뭉툭하게 시작 → 붓털 줄마다 다른 지점에서 먹이 말라 → 끝은 가늘게 갈라진 줄무늬.
+    /// </summary>
+    static Texture2D BrushMask()
+    {
+        if (brushMask != null) return brushMask;
+        const int W = 256, H = 128;
+        var px = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+        {
+            float v = y / (H - 1f);
+            // 붓털 줄: 몇 줄씩 묶여 같은 곳에서 마름 (줄무늬 굵기)
+            float dry = Mathf.Lerp(0.38f, 0.92f, ValueNoise(y * 0.35f, 11)) + (Hash01(y + 99) - 0.5f) * 0.08f;
+            float start = 0.03f + 0.05f * ValueNoise(y * 0.2f, 23);
+            for (int x = 0; x < W; x++)
+            {
+                float u = x / (W - 1f);
+                float centre = 0.5f + 0.07f * Mathf.Sin(u * Mathf.PI);                     // 살짝 휜 획
+                float half = Mathf.Lerp(0.40f, 0.30f, u) + 0.025f * Mathf.Sin(u * 23f + 1.7f) + 0.015f * Mathf.Sin(u * 61f);
+                float d = Mathf.Abs(v - centre);
+                float a = 0f;
+                if (d < half && u > start)
+                {
+                    if (u < dry) a = 1f;
+                    else
+                    {
+                        float t = (u - dry) / Mathf.Max(1f - dry, 1e-3f);                // 마른 구간 진행도
+                        float n = ValueNoise(u * 9f + y * 7.3f, 37);
+                        a = n > Mathf.Lerp(0.2f, 0.9f, t) ? 1f : 0f;
+                    }
+                    a *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(half, half - 0.03f, d));  // 가장자리 부드럽게
+                    a *= Mathf.Lerp(1f, 0.8f, u);                                          // 끝으로 갈수록 먹이 옅어짐
+                }
+                px[y * W + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+            }
+        }
+        brushMask = new Texture2D(W, H, TextureFormat.RGBA32, false) { name = "SauceBrushMask", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        brushMask.SetPixels32(px);
+        brushMask.Apply(false, true);
+        return brushMask;
+    }
+
+    /// <summary>
+    /// 뿌린 얼룩 (1차 피드백: 소스 뿌린 만두 사진 참고).
+    /// 폭 방향으로 가로지르는 구불구불한 줄기 몇 개 + 줄기 위에 고인 웅덩이 + 흩어진 방울.
+    /// </summary>
+    static Texture2D SplashMask(int seed)
+    {
+        if (splashMasks.TryGetValue(seed, out var cached) && cached != null) return cached;
+        const int W = 256, H = 128;
+        var alpha = new float[W * H];
+        var rng = new System.Random(seed);
+        float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+
+        void Blob(float cu, float cv, float ru, float rv, float strength)
+        {
+            int x0 = Mathf.Max(0, (int)((cu - ru) * W)), x1 = Mathf.Min(W - 1, (int)((cu + ru) * W) + 1);
+            int y0 = Mathf.Max(0, (int)((cv - rv) * H)), y1 = Mathf.Min(H - 1, (int)((cv + rv) * H) + 1);
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+            {
+                float du = (x / (W - 1f) - cu) / ru, dv = (y / (H - 1f) - cv) / rv;
+                float d = Mathf.Sqrt(du * du + dv * dv);
+                float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f, 0.75f, d)) * strength;
+                alpha[y * W + x] = Mathf.Max(alpha[y * W + x], a);
+            }
+        }
+
+        // 줄기: 폭 방향(v)으로 가로지르며 흔들림, 굵기가 변하고 군데군데 고임
+        int streams = 4;
+        for (int s = 0; s < streams; s++)
+        {
+            float u0 = Mathf.Lerp(0.18f, 0.82f, (s + R(0.2f, 0.8f)) / streams);
+            float slope = R(-0.15f, 0.15f), phase = R(0f, 6.28f);
+            float v0 = R(0.05f, 0.2f), v1 = R(0.8f, 0.95f);
+            for (float v = v0; v <= v1; v += 0.004f)
+            {
+                float u = u0 + slope * (v - 0.5f) + 0.035f * Mathf.Sin(v * 9f + phase);
+                float thick = Mathf.Lerp(0.008f, 0.02f, ValueNoise(v * 7f + s * 13f, seed));
+                Blob(u, v, thick, thick * 2f, R(0.75f, 0.95f));
+            }
+            for (int p = 0; p < 3; p++)
+            {
+                float v = R(v0, v1);
+                float u = u0 + slope * (v - 0.5f) + 0.035f * Mathf.Sin(v * 9f + phase);
+                Blob(u + R(-0.01f, 0.01f), v, R(0.025f, 0.045f), R(0.05f, 0.09f), R(0.8f, 1f));
+            }
+        }
+        // 흩어진 작은 방울
+        for (int i = 0; i < 14; i++) Blob(R(0.08f, 0.92f), R(0.15f, 0.85f), R(0.006f, 0.014f), R(0.012f, 0.028f), R(0.7f, 1f));
+
+        var px = new Color32[W * H];
+        for (int i = 0; i < px.Length; i++) px[i] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(alpha[i]) * 255f));
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { name = "SauceSplashMask", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        splashMasks[seed] = tex;
+        return tex;
     }
 
     /// <summary>알파가 거의 0인 삼각형은 버린 껍데기 메쉬 (반투명 그리기 양 줄이기)</summary>
@@ -418,7 +633,7 @@ public class SushiAppearance : MonoBehaviour
         return mesh;
     }
 
-    void AddSauceMesh(string name, Mesh mesh, Color color)
+    void AddSauceMesh(string name, Mesh mesh, Color color, Texture mask)
     {
         var go = new GameObject(name);
         go.layer = visual.gameObject.layer;
@@ -429,6 +644,7 @@ public class SushiAppearance : MonoBehaviour
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         mpb.Clear();
         mpb.SetColor(BaseColorId, color);
+        if (mask != null) mpb.SetTexture(MaskTexId, mask);
         mr.SetPropertyBlock(mpb);
     }
 

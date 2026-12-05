@@ -156,7 +156,7 @@ MonoBehaviour:
   - id: soy
     displayName: "\uAC04\uC7A5"
     price: 30
-    color: {r: 0.3, g: 0.13, b: 0.05, a: 0.55}
+    color: {r: 0.2, g: 0.09, b: 0.03, a: 0.88}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
@@ -189,7 +189,7 @@ MonoBehaviour:
   - id: sriracha
     displayName: "\uC2A4\uB9AC\uB77C\uCC28"
     price: 80
-    color: {r: 1, g: 0.48, b: 0.18, a: 1}
+    color: {r: 0.92, g: 0.28, b: 0.06, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
@@ -200,22 +200,22 @@ MonoBehaviour:
   - id: chili
     displayName: "\uCE60\uB9AC \uC624\uC77C"
     price: 80
-    color: {r: 0.85, g: 0.13, b: 0.04, a: 0.9}
+    color: {r: 0.58, g: 0.09, b: 0.03, a: 0.9}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
-    sauceStyle: 3
+    sauceStyle: 6
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
   - id: wasabimayo
-    displayName: "\uC640\uC0AC\uBE44\uB9C8\uC694"
+    displayName: "\uC640\uC0AC\uBE44"
     price: 100
-    color: {r: 0.72, g: 0.86, b: 0.45, a: 1}
+    color: {r: 0.55, g: 0.74, b: 0.24, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
-    sauceStyle: 4
+    sauceStyle: 7
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0

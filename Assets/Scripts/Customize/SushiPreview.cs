@@ -15,6 +15,8 @@ public class SushiPreview : MonoBehaviour
     [SerializeField] int textureSize = 512;
     [Tooltip("초당 회전 (도)")]
     [SerializeField] float spinSpeed = 40f;
+    [Tooltip("씬이 열리자마자 보이기 (인트로 등 열고 닫을 화면이 없는 곳)")]
+    [SerializeField] bool visibleOnStart = false;
 
     RenderTexture rt;
 
@@ -23,7 +25,7 @@ public class SushiPreview : MonoBehaviour
         rt = new RenderTexture(textureSize, textureSize, 16) { name = "SushiPreviewRT", antiAliasing = 2 };
         previewCamera.targetTexture = rt;
         if (target != null) target.texture = rt;
-        SetVisible(false);
+        SetVisible(visibleOnStart);
     }
 
     void OnDestroy()

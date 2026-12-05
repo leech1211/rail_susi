@@ -6,16 +6,15 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 /// <summary>
-/// 초밥 꾸미기 화면 (M2). 결과 화면에서 열린다.
+/// 초밥 꾸미기 화면 (M2). 꾸미기 씬에 놓인다 (로비의 「초밥 꾸미기」 → 꾸미기 씬).
 /// - 슬롯(재료·토핑)마다 카탈로그 부품을 버튼으로 나열 → 누르면 사거나(밥알) 장착
 /// - 표시만 담당: 가격·색은 SushiCatalog, 소유·장착은 SushiLoadout, 잔액은 Wallet이 안다
 /// - 부품 버튼은 템플릿 하나를 복제해 만든다 → 카탈로그에 부품을 추가하면 화면도 자동으로 늘어남
-/// 열려 있는 동안 GameManager의 재시작 키(R)를 막는다.
+/// 씬과 무관: 지금은 꾸미기 씬(CustomizeScene)이 열고 닫힘을 받아 로비로 이동.
 /// </summary>
 public class CustomizePanel : MonoBehaviour
 {
     [SerializeField] SushiCatalog catalog;
-    [SerializeField] GameManager game;
     [SerializeField] SushiPreview preview;
 
     [Header("UI")]
@@ -138,7 +137,6 @@ public class CustomizePanel : MonoBehaviour
     public void Open()
     {
         IsOpen = true;
-        if (game != null) game.RestartKeysBlocked = true;
         if (messageText != null) messageText.text = "";
         Refresh();
         SetPanelVisible(true);
@@ -152,7 +150,6 @@ public class CustomizePanel : MonoBehaviour
     {
         if (!IsOpen) return;
         IsOpen = false;
-        if (game != null) game.RestartKeysBlocked = false;
         SetPanelVisible(false);
         if (preview != null) preview.SetVisible(false);
         Closed?.Invoke();

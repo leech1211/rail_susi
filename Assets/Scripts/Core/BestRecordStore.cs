@@ -28,9 +28,14 @@ public class BestRecordStore : MonoBehaviour
     string ScoreKey => $"best.{MapId}.score";
     string TimeKey => $"best.{MapId}.time";
 
-    public int BestScore => PlayerPrefs.GetInt(ScoreKey, 0);
-    public float BestTime => PlayerPrefs.GetFloat(TimeKey, 0f);
-    public bool HasRecord => PlayerPrefs.HasKey(ScoreKey) || PlayerPrefs.HasKey(TimeKey);
+    public int BestScore => BestScoreFor(MapId);
+    public float BestTime => BestTimeFor(MapId);
+    public bool HasRecord => HasRecordFor(MapId);
+
+    // 게임 씬 밖(로비 등)에서 맵 이름으로 기록을 읽을 때
+    public static int BestScoreFor(string map) => PlayerPrefs.GetInt($"best.{map}.score", 0);
+    public static float BestTimeFor(string map) => PlayerPrefs.GetFloat($"best.{map}.time", 0f);
+    public static bool HasRecordFor(string map) => PlayerPrefs.HasKey($"best.{map}.score") || PlayerPrefs.HasKey($"best.{map}.time");
 
     /// <summary>(이번 판 결과, 기록 비교 정보)</summary>
     public event Action<GameManager.GameResult, RecordInfo> RecordChecked;

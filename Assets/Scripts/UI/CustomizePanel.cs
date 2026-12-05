@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// 초밥 꾸미기 화면 (M2). 꾸미기 씬에 놓인다 (로비의 「초밥 꾸미기」 → 꾸미기 씬).
-/// - 슬롯(재료·토핑)마다 카탈로그 부품을 버튼으로 나열 → 누르면 사거나(밥알) 장착
+/// - 슬롯(재료·소스·토핑·네타 길이)마다 카탈로그 부품을 버튼으로 나열 → 누르면 사거나(밥알) 장착
 /// - 표시만 담당: 가격·색은 SushiCatalog, 소유·장착은 SushiLoadout, 잔액은 Wallet이 안다
 /// - 부품 버튼은 템플릿 하나를 복제해 만든다 → 카탈로그에 부품을 추가하면 화면도 자동으로 늘어남
 /// 씬과 무관: 지금은 꾸미기 씬(CustomizeScene)이 열고 닫힘을 받아 로비로 이동.
@@ -24,6 +24,7 @@ public class CustomizePanel : MonoBehaviour
     [SerializeField] RectTransform coreRow;
     [SerializeField] RectTransform toppingRow;
     [SerializeField] RectTransform lengthRow;
+    [SerializeField] RectTransform sauceRow;
     [Tooltip("부품 버튼 템플릿 (비활성). 자식: Swatch(Image), Name(TMP), Status(TMP)")]
     [SerializeField] Button itemTemplate;
     [SerializeField] Button closeButton;
@@ -54,6 +55,7 @@ public class CustomizePanel : MonoBehaviour
         if (closeButton != null) closeButton.onClick.AddListener(Close);
         BuildItems(SushiCatalog.Slot.Core, coreRow);
         BuildItems(SushiCatalog.Slot.Topping, toppingRow);
+        BuildItems(SushiCatalog.Slot.Sauce, sauceRow);
         BuildItems(SushiCatalog.Slot.Length, lengthRow);
         SetPanelVisible(false);
     }
@@ -91,8 +93,9 @@ public class CustomizePanel : MonoBehaviour
             var swatch = btn.transform.Find("Swatch")?.GetComponent<Image>();
             if (swatch != null)
             {
-                bool none = slot == SushiCatalog.Slot.Topping && part.shape == SushiCatalog.ToppingShape.None;
-                swatch.color = none ? new Color(1f, 1f, 1f, 0.15f) : part.color;
+                bool none = (slot == SushiCatalog.Slot.Topping && part.shape == SushiCatalog.ToppingShape.None)
+                         || (slot == SushiCatalog.Slot.Sauce && part.sauceStyle == SushiCatalog.SauceStyle.None);
+                swatch.color = none ? new Color(1f, 1f, 1f, 0.15f) : new Color(part.color.r, part.color.g, part.color.b, 1f);
             }
             var label = btn.transform.Find("Name")?.GetComponent<TMP_Text>();
             if (label != null) label.text = part.displayName;

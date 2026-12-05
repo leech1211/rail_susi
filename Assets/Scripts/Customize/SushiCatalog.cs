@@ -7,17 +7,23 @@ using UnityEngine;
 /// - 부품 추가 = 이 에셋에 항목 추가 (코드 수정 없음)
 /// - id는 저장 키로 쓰이므로 한 번 정하면 바꾸지 않는다 (표시 이름은 자유롭게 변경 가능)
 /// - 슬롯마다 첫 번째 항목이 기본(무료·처음부터 보유)
-/// 기획서의 초밥 구성(모양 + 코어 재료 + 익힘 + 소스 + 토핑) 중 M2는 코어 재료·토핑만. 나머지 슬롯은 enum에 추가해 확장.
+/// 기획서의 초밥 구성(모양 + 코어 재료 + 익힘 + 소스 + 토핑) 중 지금은 코어 재료·토핑·소스 + 네타 길이(확인용). 나머지 슬롯은 enum 뒤에 추가해 확장.
 /// 레이싱 성능에는 영향 없음 (4차 결정) — 외형 전용.
 /// </summary>
 [CreateAssetMenu(menuName = "Sushi/Sushi Catalog", fileName = "SushiCatalog")]
 public class SushiCatalog : ScriptableObject
 {
     // 저장 키에 이름이 쓰이므로 이름은 바꾸지 않고 뒤에만 추가
-    public enum Slot { Core, Topping, Length }
+    public enum Slot { Core, Topping, Length, Sauce }
 
     /// <summary>토핑 모양 (회색 박스 단계의 간단한 도형 조합 — 아트 단계에서 모델로 교체)</summary>
     public enum ToppingShape { None, Seeds, Scallion, Roe }
+
+    /// <summary>
+    /// 소스를 바르는 방식 (디자인 문서 2.6 ①). 소스는 모델 없이 「방식 × 색·광택」 데이터로만 정의한다.
+    /// Brush 붓질 코팅 / Zigzag 지그재그 줄 / Dots 점 찍기 / Dollop 한 숟갈 얹기 / Drip 코팅 + 밥으로 흘러 번짐
+    /// </summary>
+    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip }
 
     [Serializable]
     public class Part
@@ -32,6 +38,8 @@ public class SushiCatalog : ScriptableObject
         public ToppingShape shape;
         [Tooltip("길이 전용: 네타 길이 배율 (1 = 밥과 비슷, 1.4 = 길게 늘어짐, 1.8 = 밥을 다 덮음)")]
         public float length = 1f;
+        [Tooltip("소스 전용: 바르는 방식. 색(color)의 알파 = 코팅·번짐 진하기")]
+        public SauceStyle sauceStyle;
 
         [Header("모델 (있으면 도형 대신 사용 — 코어 재료)")]
         [Tooltip("GLB 안의 메쉬만 참조 (GLB 내장 2048 텍스처가 웹 빌드에 딸려 들어가지 않게)")]
@@ -59,12 +67,18 @@ public class SushiCatalog : ScriptableObject
     public List<Part> toppings = new();
     [Tooltip("네타 길이 (모든 재료에 공통으로 적용). 밥 밖으로 나간 부분은 아래로 처진다")]
     public List<Part> lengths = new();
+    [Tooltip("소스 (색·광택·바르는 방식만 가진 데이터 — 모델 없음)")]
+    public List<Part> sauces = new();
+
+    [Tooltip("소스 머티리얼 (Sushi/SauceGlaze: 반투명 + 광택, 정점 색 알파로 번짐 표현)")]
+    public Material sauceMaterial;
 
     public List<Part> PartsOf(Slot slot) => slot switch
     {
         Slot.Core => cores,
         Slot.Topping => toppings,
-        _ => lengths,
+        Slot.Length => lengths,
+        _ => sauces,
     };
 
     public Part Find(Slot slot, string id)

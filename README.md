@@ -5,7 +5,7 @@
 
 - **엔진**: Unity 6 (6000.6.3f1) · URP
 - **플랫폼**: 웹 브라우저 (WebGL 빌드)
-- **현재 단계**: M1 프로토타입 — 맵 1개(M1_Prototype)에서 핵심 플레이 검증 중
+- **현재 단계**: M2 싱글플레이 코어 루프 — 플레이 → 밥알 → 초밥 꾸미기 → 다시 플레이 (맵 1개: M1_Prototype)
 
 ---
 
@@ -17,6 +17,7 @@
 - 다른 초밥(AI)에 부딪히면 신선도가 깎이고, 앞 초밥 바로 뒤에서 아슬아슬하게 피하면 **아슬아슬 회피** 점수 + 콤보
 - 시간이 갈수록 난이도가 올라감(신선도 감소 가속, 초밥·손님 증가, 젓가락 빨라짐) → 게임은 언젠가 반드시 끝남
 - 점수 = **생존 점수**(초당, 단계별 배율) + **아슬아슬 회피 점수**. 맵별 최고 기록 저장
+- 한 판이 끝나면 점수·생존 시간에 따라 **밥알**(재화)을 받는다 → 결과 화면의 **초밥 꾸미기**에서 재료(연어·계란·참치·소고기)와 토핑(깨·쪽파·날치알)을 사서 장착. 외형만 바뀌고 레이싱 성능은 모두 같다
 
 ## 조작
 
@@ -25,7 +26,8 @@
 | 좌우 이동 | A / D, ← / → | 왼쪽 스틱 |
 | 점프 (초밥 하나를 뛰어넘을 수 있음) | Space | South 버튼 |
 | 대시 | Left Shift | 왼쪽 스틱 누르기 |
-| 다시 하기 (결과 화면) | R / Enter | Start |
+| 다시 하기 (결과 화면) | R (또는 선택된 버튼에서 Enter) | Start |
+| 꾸미기 화면 닫기 | Esc | East 버튼 |
 
 > 정확한 바인딩은 `Assets/InputSystem_Actions.inputactions` 기준.
 
@@ -69,9 +71,12 @@ Assets/
     Spawning/    SushiPool(오브젝트 풀), ChefSpawner(쉐프가 초밥 추가)
     Difficulty/  DifficultyProfile(데이터), DifficultyDirector(시간에 따라 값 적용)
     Camera/      카메라 목표점, 대시 시야각 효과
-    UI/          GameHud, ResultScreen, HudPopup
+    UI/          GameHud, ResultScreen, HudPopup, CustomizePanel(꾸미기 화면)
     Features/    떼어 낼 수 있는 점수 모듈 (CloseCall = 아슬아슬 회피, Survival = 생존 점수)
+    Economy/     Wallet(밥알 지갑, 로컬 저장), GameReward(판이 끝나면 밥알 지급)
+    Customize/   SushiCatalog(부품 데이터), SushiLoadout(소유·장착 저장), SushiAppearance(외형 조립), SushiPreview(미리보기)
   Data/Maps/M1_Prototype/         맵별 난이도 데이터
+  Data/Customize/SushiCatalog      꾸미기 부품 목록 (가격·색·모양 — 부품 추가는 이 에셋에만)
   Art/Models · Art/Textures · Art/Fonts
   Prefabs/                        AI 초밥 등
 Docs/DevLog/images/               개발 일지 스크린샷

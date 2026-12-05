@@ -13,7 +13,8 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "Sushi/Sushi Catalog", fileName = "SushiCatalog")]
 public class SushiCatalog : ScriptableObject
 {
-    public enum Slot { Core, Topping }
+    // 저장 키에 이름이 쓰이므로 이름은 바꾸지 않고 뒤에만 추가
+    public enum Slot { Core, Topping, Length }
 
     /// <summary>토핑 모양 (회색 박스 단계의 간단한 도형 조합 — 아트 단계에서 모델로 교체)</summary>
     public enum ToppingShape { None, Seeds, Scallion, Roe }
@@ -29,6 +30,8 @@ public class SushiCatalog : ScriptableObject
         public Color stripeColor = new Color(1f, 1f, 1f, 0f);
         [Tooltip("토핑 전용")]
         public ToppingShape shape;
+        [Tooltip("길이 전용: 네타 길이 배율 (1 = 밥과 비슷, 1.4 = 길게 늘어짐, 1.8 = 밥을 다 덮음)")]
+        public float length = 1f;
 
         [Header("모델 (있으면 도형 대신 사용 — 코어 재료)")]
         [Tooltip("GLB 안의 메쉬만 참조 (GLB 내장 2048 텍스처가 웹 빌드에 딸려 들어가지 않게)")]
@@ -54,8 +57,15 @@ public class SushiCatalog : ScriptableObject
 
     public List<Part> cores = new();
     public List<Part> toppings = new();
+    [Tooltip("네타 길이 (모든 재료에 공통으로 적용). 밥 밖으로 나간 부분은 아래로 처진다")]
+    public List<Part> lengths = new();
 
-    public List<Part> PartsOf(Slot slot) => slot == Slot.Core ? cores : toppings;
+    public List<Part> PartsOf(Slot slot) => slot switch
+    {
+        Slot.Core => cores,
+        Slot.Topping => toppings,
+        _ => lengths,
+    };
 
     public Part Find(Slot slot, string id)
     {

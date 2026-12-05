@@ -68,6 +68,8 @@ public class SushiAppearance : MonoBehaviour
     void ApplyPlayerLoadout()
     {
         if (catalog == null) return;
+        var length = SushiLoadout.Equipped(catalog, SushiCatalog.Slot.Length);
+        if (length != null) netaLength = length.length;
         Build(SushiLoadout.Equipped(catalog, SushiCatalog.Slot.Core),
               SushiLoadout.Equipped(catalog, SushiCatalog.Slot.Topping));
     }
@@ -123,7 +125,8 @@ public class SushiAppearance : MonoBehaviour
         float netaH = h * 0.2f;
         float netaY = bottom + riceH + netaH * 0.5f - 0.01f;
         Color coreColor = core != null ? core.color : Color.gray;
-        Box("Core", new Vector3(0f, netaY, 0f), new Vector3(w * 1.02f, netaH, l * 1.03f), coreColor);
+        // 도형은 처지지 않으므로 길이만 반영 (모델이 생기면 처짐까지 적용됨)
+        Box("Core", new Vector3(0f, netaY, 0f), new Vector3(w * 1.02f, netaH, l * 1.03f * netaLength), coreColor);
         float top = netaY + netaH * 0.5f;
 
         if (core != null && core.stripeColor.a > 0.01f)

@@ -23,6 +23,7 @@ public class CustomizePanel : MonoBehaviour
     [SerializeField] TMP_Text messageText;
     [SerializeField] RectTransform coreRow;
     [SerializeField] RectTransform toppingRow;
+    [SerializeField] RectTransform lengthRow;
     [Tooltip("부품 버튼 템플릿 (비활성). 자식: Swatch(Image), Name(TMP), Status(TMP)")]
     [SerializeField] Button itemTemplate;
     [SerializeField] Button closeButton;
@@ -53,6 +54,7 @@ public class CustomizePanel : MonoBehaviour
         if (closeButton != null) closeButton.onClick.AddListener(Close);
         BuildItems(SushiCatalog.Slot.Core, coreRow);
         BuildItems(SushiCatalog.Slot.Topping, toppingRow);
+        BuildItems(SushiCatalog.Slot.Length, lengthRow);
         SetPanelVisible(false);
     }
 

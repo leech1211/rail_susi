@@ -24,6 +24,7 @@ MonoBehaviour:
     color: {r: 1, g: 0.5411765, b: 0.3137255, a: 1}
     stripeColor: {r: 1, g: 0.8901961, b: 0.81960785, a: 1}
     shape: 0
+    length: 1
     mesh: {fileID: 8402208520729290883, guid: 7eda5223d85e5424fb52d15f38e55c37, type: 3}
     material: {fileID: 2100000, guid: b3f121a44f49d084bbdd34b0e36ca564, type: 2}
     modelYaw: 90
@@ -33,6 +34,7 @@ MonoBehaviour:
     color: {r: 1, g: 0.827451, b: 0.3019608, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -42,6 +44,7 @@ MonoBehaviour:
     color: {r: 0.84313726, g: 0.14901961, b: 0.23921569, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -51,6 +54,7 @@ MonoBehaviour:
     color: {r: 0.7137255, g: 0.3529412, b: 0.30980393, a: 1}
     stripeColor: {r: 0.9529412, g: 0.8509804, b: 0.8235294, a: 1}
     shape: 0
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -61,6 +65,7 @@ MonoBehaviour:
     color: {r: 1, g: 1, b: 1, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -70,6 +75,7 @@ MonoBehaviour:
     color: {r: 0.95686275, g: 0.9019608, b: 0.76862746, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 1
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -79,6 +85,7 @@ MonoBehaviour:
     color: {r: 0.3647059, g: 0.73333335, b: 0.24705882, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 2
+    length: 1
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -88,6 +95,38 @@ MonoBehaviour:
     color: {r: 1, g: 0.47843137, b: 0.101960786, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 3
+    length: 1
+    mesh: {fileID: 0}
+    material: {fileID: 0}
+    modelYaw: 0
+  lengths:
+  - id: regular
+    displayName: "\uAE30\uBCF8"
+    price: 0
+    color: {r: 0.97, g: 0.55, b: 0.35, a: 1}
+    stripeColor: {r: 1, g: 1, b: 1, a: 0}
+    shape: 0
+    length: 1
+    mesh: {fileID: 0}
+    material: {fileID: 0}
+    modelYaw: 0
+  - id: long
+    displayName: "\uAE38\uAC8C"
+    price: 50
+    color: {r: 0.95, g: 0.45, b: 0.28, a: 1}
+    stripeColor: {r: 1, g: 1, b: 1, a: 0}
+    shape: 0
+    length: 1.4
+    mesh: {fileID: 0}
+    material: {fileID: 0}
+    modelYaw: 0
+  - id: cape
+    displayName: "\uB9DD\uD1A0"
+    price: 150
+    color: {r: 0.9, g: 0.32, b: 0.2, a: 1}
+    stripeColor: {r: 1, g: 1, b: 1, a: 0}
+    shape: 0
+    length: 1.8
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0

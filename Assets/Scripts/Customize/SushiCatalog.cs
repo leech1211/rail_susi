@@ -24,9 +24,10 @@ public class SushiCatalog : ScriptableObject
     /// Brush 붓자국 / Zigzag 촘촘히 뿌린 줄 / Dots 점 찍기 / Dollop 한 숟갈 얹기 / Drip 코팅 + 밥으로 살짝 번짐
     /// Splash 표면에 퍼진 얼룩·흐른 자국 / Under 네타 밑 밥 위에 바름 (가장자리로 살짝 보임)
     /// Drizzle 짜서 얹은 두툼한 끈 (노즐 속도에 따라 굵기가 변하는 반타원 단면, 불투명 셰이더)
+    /// Pour 묽게 부어 퍼진 층 (경로가 보이지 않고 가장자리가 불규칙한 웅덩이, 연어 마요 사진 참고)
     /// 저장 데이터(카탈로그 에셋)에 숫자로 들어가므로 뒤에만 추가.
     /// </summary>
-    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under, Drizzle }
+    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under, Drizzle, Pour }
 
     [Serializable]
     public class Part

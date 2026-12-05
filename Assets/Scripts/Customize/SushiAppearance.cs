@@ -235,6 +235,10 @@ public class SushiAppearance : MonoBehaviour
                 if (catalog.sauceThickMaterial == null) return top;
                 return BuildDrizzle(sauce, topAt, nb, cx, halfW, halfL, top, seed);
 
+            case SushiCatalog.SauceStyle.Pour:
+                if (catalog.sauceThickMaterial == null) return top;
+                return BuildPour(sauce, neta, nb, cx, halfW, halfL, top, seed);
+
             case SushiCatalog.SauceStyle.Dots:
                 for (int i = 0; i < 5; i++)
                 {
@@ -265,7 +269,7 @@ public class SushiAppearance : MonoBehaviour
     // ── 짜서 얹은 소스 (Drizzle) ──
     const float DrizzleWidthRatio = 0.1f;    // 평균 반폭 / 네타 반폭 (네타 폭의 약 1/10 굵기의 끈)
     const float DrizzleHeightRatio = 1.05f;  // 높이 / 반폭 — 클수록 봉긋 (묽은 소스는 작게 → 납작하게 퍼짐)
-    const float DrizzlePasses = 4.5f;        // 네타를 가로지르는 왕복 횟수
+    const float DrizzlePasses = 3f;          // 네타를 가로지르는 왕복 횟수
     const int DrizzleSamples = 320;          // 노즐 경로 샘플 수 (시간 등간격)
     const int DrizzleSides = 16;             // 단면 둘레 정점 수
     const int DrizzleCapRings = 5;           // 끝 반구 링 수
@@ -484,6 +488,233 @@ public class SushiAppearance : MonoBehaviour
         AddSauceMesh("SauceDrizzleShadow", shadow, new Color(0.12f, 0.04f, 0.02f, 0.3f), null, catalog.sauceMaterial, 0f);
 
         return top + maxH;
+    }
+
+    // ── 부어서 퍼진 소스 (Pour: 연어 마요) ──
+    const float PourCell = 0.012f;           // 높이맵 격자 간격 (m)
+    const float PourThickRatio = 0.09f;      // 최대 두께 / 네타 반폭 — 묽어서 얇게 퍼짐
+    const float PourStrokeRatio = 0.17f;     // 붓는 줄기 반폭 / 네타 반폭 — 블러로 넓게 퍼져 경로가 흐려짐
+    const float PourPasses = 2.5f;           // 길이 방향으로 나아가며 폭 방향 왕복 횟수
+    const float PourThreshold = 0.42f;       // 이 값 아래는 소스 없음 (높이면 연어가 더 드러남)
+
+    /// <summary>
+    /// 묽게 부어 퍼진 소스 (연어 마요 사진 참고): 줄 대신 하나로 이어진 얇은 층.
+    /// 1) 네타 윗면을 위에서 본 격자에 래스터화 (윗면 높이맵)
+    /// 2) 넓고 흔들리는 붓는 경로 + 고인 웅덩이를 가우시안으로 찍어 「소스 양」 장(field)을 만든다
+    /// 3) 블러 = 퍼짐(점성 확산) → 줄기끼리 합쳐져 경로가 흐려짐
+    /// 4) 노이즈를 섞은 문턱값으로 자름 → 불규칙한 가장자리, 군데군데 연어가 드러남
+    /// 5) 두께 = 평평한 윗면 + 둥근 가장자리 (표면 장력): smoothstep(문턱 위 양)
+    /// 메타볼을 2D 높이맵으로 만든 것과 같아서, 겹친 곳이 자연스럽게 녹아 합쳐진다.
+    /// </summary>
+    float BuildPour(SushiCatalog.Part sauce, Mesh neta, Bounds nb, float cx, float halfW, float halfL, float top, int seed)
+    {
+        var rng = new System.Random(seed ^ 0x3c3c);
+        float R(float min, float max) => min + (float)rng.NextDouble() * (max - min);
+        float cell = PourCell;
+        float minX = nb.min.x - cell, minZ = nb.min.z - cell;
+        int NX = Mathf.CeilToInt((nb.size.x + cell * 2f) / cell) + 1;
+        int NZ = Mathf.CeilToInt((nb.size.z + cell * 2f) / cell) + 1;
+        var topH = RasterTop(neta, minX, minZ, cell, NX, NZ);
+
+        // 2) 소스 양
+        var field = new float[NX, NZ];
+        void Splat(float px, float pz, float r, float amp)
+        {
+            int x0 = Mathf.Max(0, (int)((px - minX - r * 2f) / cell)), x1 = Mathf.Min(NX - 1, (int)((px - minX + r * 2f) / cell) + 1);
+            int z0 = Mathf.Max(0, (int)((pz - minZ - r * 2f) / cell)), z1 = Mathf.Min(NZ - 1, (int)((pz - minZ + r * 2f) / cell) + 1);
+            float inv = 1f / (r * r);
+            for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
+            {
+                float dx = minX + x * cell - px, dz = minZ + z * cell - pz;
+                field[x, z] += amp * Mathf.Exp(-(dx * dx + dz * dz) * inv);
+            }
+        }
+        // 넓은 리본 몇 줄: 폭 방향으로 가로지르며 길이 방향으로 나아감. 왕복마다 닿는 폭·굵기가 달라 경로가 규칙적이지 않게
+        float stroke = halfW * PourStrokeRatio;
+        float spanL = halfL * 0.7f, wob = R(0f, 6.28f), ph0 = R(-0.4f, 0.4f);
+        const int M = 160;
+        float pathLen = 0f, lastX = 0f, lastZ = 0f;
+        for (int k = 0; k < M; k++)
+        {
+            float t = k / (M - 1f);
+            float ph = ph0 + t * PourPasses * Mathf.PI * 2f;
+            float reach = Mathf.Lerp(0.55f, 0.85f, ValueNoise(ph / Mathf.PI * 1.3f, seed + 5));
+            float x = cx + Mathf.Cos(ph) * halfW * reach + halfW * 0.12f * (ValueNoise(t * 9f, seed) - 0.5f);
+            float z = nb.center.z + Mathf.Lerp(-spanL, spanL, t) + halfL * 0.08f * Mathf.Sin(t * 13f + wob);
+            float r = stroke * Mathf.Lerp(0.6f, 1.3f, ValueNoise(t * 11f + 3f, seed));
+            Splat(x, z, r, 1f);
+            if (k > 0) pathLen += Mathf.Sqrt((x - lastX) * (x - lastX) + (z - lastZ) * (z - lastZ));
+            lastX = x; lastZ = z;
+        }
+        // 줄기 위에 고인 곳 몇 개 (흐름이 멈춘 곳) — 세기는 줄기 하나의 세기와 비슷하게
+        float lineVal = stroke * 1.77f / Mathf.Max(pathLen / M, 1e-4f);
+        for (int i = 0; i < 4; i++)
+            Splat(cx + R(-0.5f, 0.5f) * halfW, nb.center.z + R(-0.65f, 0.65f) * halfL, stroke * R(0.9f, 1.4f), lineVal * R(0.5f, 0.9f));
+
+        // 3) 퍼짐: 분리형 박스 블러 여러 번 ≈ 가우시안
+        int blur = Mathf.Max(1, Mathf.RoundToInt(stroke * 0.45f / cell));
+        for (int pass = 0; pass < 2; pass++) field = BoxBlur(field, NX, NZ, blur);
+
+        // 정규화: 상위 값(90%)을 1로 → 웅덩이 하나가 전체 두께를 좌우하지 않게
+        var vals = new List<float>();
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) if (field[x, z] > 1e-4f && topH[x, z] > float.MinValue) vals.Add(field[x, z]);
+        if (vals.Count == 0) return top;
+        vals.Sort();
+        float norm = 1f / Mathf.Max(vals[(int)(vals.Count * 0.9f)], 1e-5f);
+
+        // 4)·5) 두께
+        float H = halfW * PourThickRatio;
+        var thick = new float[NX, NZ];
+        var edge = new float[NX, NZ];   // 문턱 위 양 (부호 있음) → 가장자리 윤곽 보간용
+        float maxT = 0f;
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+        {
+            edge[x, z] = -1f;
+            if (topH[x, z] == float.MinValue) continue;
+            float px = minX + x * cell, pz = minZ + z * cell;
+            float f = Mathf.Min(field[x, z] * norm, 1.3f);
+            float n = Noise2(px / (stroke * 0.9f), pz / (stroke * 0.9f), seed) * 0.7f + Noise2(px / (stroke * 0.3f), pz / (stroke * 0.3f), seed + 7) * 0.3f;
+            float e = f - (PourThreshold + (n - 0.5f) * 0.3f);
+            edge[x, z] = e;
+            if (e <= 0f) continue;
+            // 둥근 가장자리(접촉각): 경계에서 가파르게 솟고 안쪽은 완만 (ease-out). 윗면은 양·잔물결에 따라 출렁 → 광택이 흐름
+            float rise = 1f - Mathf.Pow(1f - Mathf.Clamp01(e / 0.3f), 2f);
+            float ripple = 0.82f + 0.18f * Noise2(px / (stroke * 0.8f), pz / (stroke * 0.8f), seed + 13);
+            thick[x, z] = H * rise * (0.55f + 0.45f * Mathf.Min(f, 1.2f)) * ripple;
+            maxT = Mathf.Max(maxT, thick[x, z]);
+        }
+
+        // 메쉬: 소스가 있는 칸만. 두께 0인 가장자리 정점은 표면 아래로 살짝 묻어 경계가 뜨지 않게
+        var index = new int[NX, NZ];
+        var verts = new List<Vector3>();
+        var colors = new List<Color>();
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+        {
+            index[x, z] = -1;
+            if (topH[x, z] == float.MinValue) continue;
+            bool near = false;
+            for (int ox = -1; ox <= 1 && !near; ox++) for (int oz = -1; oz <= 1; oz++)
+            {
+                int nx = x + ox, nz = z + oz;
+                if (nx >= 0 && nz >= 0 && nx < NX && nz < NZ && thick[nx, nz] > 0f) { near = true; break; }
+            }
+            if (!near) continue;
+            float th = thick[x, z];
+            index[x, z] = verts.Count;
+            // 가파른 옆면에서는 격자 사이 실제 네타 면이 격자보다 볼록해 얇은 소스를 뚫고 나옴(톱니) → 기울기만큼 더 띄운다
+            float slope = 0f;
+            if (x > 0 && topH[x - 1, z] > float.MinValue) slope = Mathf.Max(slope, Mathf.Abs(topH[x - 1, z] - topH[x, z]));
+            if (x < NX - 1 && topH[x + 1, z] > float.MinValue) slope = Mathf.Max(slope, Mathf.Abs(topH[x + 1, z] - topH[x, z]));
+            if (z > 0 && topH[x, z - 1] > float.MinValue) slope = Mathf.Max(slope, Mathf.Abs(topH[x, z - 1] - topH[x, z]));
+            if (z < NZ - 1 && topH[x, z + 1] > float.MinValue) slope = Mathf.Max(slope, Mathf.Abs(topH[x, z + 1] - topH[x, z]));
+            var pos = new Vector3(minX + x * cell, topH[x, z] + (th > 0f ? th + 0.001f + slope * 0.35f : -0.002f), minZ + z * cell);
+            if (th <= 0f)
+            {
+                // 바깥 정점을 소스 쪽 이웃과의 문턱 교차점으로 당긴다 (마칭 스퀘어처럼) → 격자 계단 없이 매끈한 윤곽
+                var shift = Vector2.zero; int cnt = 0;
+                for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++)
+                {
+                    if (ox == 0 && oz == 0) continue;   // 대각선 이웃도 포함 (빠지면 대각선으로만 닿은 정점이 가시처럼 튀어나옴)
+                    int nx = x + ox, nz = z + oz;
+                    if (nx < 0 || nz < 0 || nx >= NX || nz >= NZ || thick[nx, nz] <= 0f) continue;
+                    float e0 = edge[x, z], e1 = edge[nx, nz];
+                    float s = Mathf.Clamp(e0 / Mathf.Min(e0 - e1, -1e-5f), 0f, 0.95f);   // e0 < 0 < e1 → 교차 비율
+                    shift += new Vector2(ox, oz) * (s * cell); cnt++;
+                }
+                if (cnt > 0)
+                {
+                    shift /= cnt;
+                    pos.x += shift.x; pos.z += shift.y;
+                    // 당긴 자리의 윗면 높이 (이웃 사이 선형 보간)
+                    int sx = Mathf.Clamp(x + (int)Mathf.Sign(shift.x), 0, NX - 1), sz = Mathf.Clamp(z + (int)Mathf.Sign(shift.y), 0, NZ - 1);
+                    float tx = Mathf.Abs(shift.x) / cell, tz = Mathf.Abs(shift.y) / cell;
+                    float hx = topH[sx, z] > float.MinValue ? topH[sx, z] : topH[x, z];
+                    float hz = topH[x, sz] > float.MinValue ? topH[x, sz] : topH[x, z];
+                    pos.y = topH[x, z] + (hx - topH[x, z]) * tx + (hz - topH[x, z]) * tz - 0.0015f;
+                }
+            }
+            verts.Add(pos);
+            float ao = Mathf.Lerp(0.72f, 1f, Mathf.Clamp01(th / Mathf.Max(H * 0.6f, 1e-5f)));   // 얇은 가장자리는 살짝 어둡게 (네타 색이 비침)
+            colors.Add(new Color(ao, ao, ao, 1f));
+        }
+        var tris = new List<int>();
+        for (int x = 0; x < NX - 1; x++) for (int z = 0; z < NZ - 1; z++)
+        {
+            int a = index[x, z], b = index[x, z + 1], c = index[x + 1, z], d = index[x + 1, z + 1];
+            if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+            if (thick[x, z] <= 0f && thick[x, z + 1] <= 0f && thick[x + 1, z] <= 0f && thick[x + 1, z + 1] <= 0f) continue;
+            tris.Add(a); tris.Add(b); tris.Add(c);
+            tris.Add(c); tris.Add(b); tris.Add(d);
+        }
+        var mesh = new Mesh { name = "SaucePour" };
+        if (verts.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(verts);
+        mesh.SetColors(colors);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        generatedMeshes.Add(mesh);
+        AddSauceMesh("SaucePour", mesh, sauce.color, null, catalog.sauceThickMaterial);
+        return top + maxT;
+    }
+
+    /// <summary>네타 윗면을 격자에 래스터화: 칸 중심 위에서 내린 수직선이 만나는 가장 높은 점 (없으면 float.MinValue)</summary>
+    static float[,] RasterTop(Mesh m, float minX, float minZ, float cell, int NX, int NZ)
+    {
+        var h = new float[NX, NZ];
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) h[x, z] = float.MinValue;
+        var v = m.vertices;
+        var t = m.triangles;
+        for (int i = 0; i < t.Length; i += 3)
+        {
+            Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+            float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (Mathf.Abs(d) < 1e-9f) continue;
+            int x0 = Mathf.Max(0, Mathf.CeilToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - minX) / cell));
+            int x1 = Mathf.Min(NX - 1, Mathf.FloorToInt((Mathf.Max(a.x, Mathf.Max(b.x, c.x)) - minX) / cell));
+            int z0 = Mathf.Max(0, Mathf.CeilToInt((Mathf.Min(a.z, Mathf.Min(b.z, c.z)) - minZ) / cell));
+            int z1 = Mathf.Min(NZ - 1, Mathf.FloorToInt((Mathf.Max(a.z, Mathf.Max(b.z, c.z)) - minZ) / cell));
+            for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
+            {
+                float px = minX + x * cell, pz = minZ + z * cell;
+                float w0 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / d;
+                float w1 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / d;
+                float w2 = 1f - w0 - w1;
+                if (w0 < 0f || w1 < 0f || w2 < 0f) continue;
+                float y = w0 * a.y + w1 * b.y + w2 * c.y;
+                if (y > h[x, z]) h[x, z] = y;
+            }
+        }
+        return h;
+    }
+
+    static float[,] BoxBlur(float[,] src, int NX, int NZ, int r)
+    {
+        var tmp = new float[NX, NZ];
+        var dst = new float[NX, NZ];
+        for (int z = 0; z < NZ; z++) for (int x = 0; x < NX; x++)
+        {
+            float s = 0f; int n = 0;
+            for (int o = -r; o <= r; o++) { int xx = x + o; if (xx < 0 || xx >= NX) continue; s += src[xx, z]; n++; }
+            tmp[x, z] = s / n;
+        }
+        for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++)
+        {
+            float s = 0f; int n = 0;
+            for (int o = -r; o <= r; o++) { int zz = z + o; if (zz < 0 || zz >= NZ) continue; s += tmp[x, zz]; n++; }
+            dst[x, z] = s / n;
+        }
+        return dst;
+    }
+
+    /// <summary>2D 값 노이즈 (0~1)</summary>
+    static float Noise2(float x, float z, int seed)
+    {
+        int ix = Mathf.FloorToInt(x), iz = Mathf.FloorToInt(z);
+        float fx = x - ix, fz = z - iz;
+        fx = fx * fx * (3f - 2f * fx); fz = fz * fz * (3f - 2f * fz);
+        float H(int a, int b) => Hash01(a * 73856093 ^ b * 19349663 ^ seed * 83492791);
+        return Mathf.Lerp(Mathf.Lerp(H(ix, iz), H(ix + 1, iz), fx), Mathf.Lerp(H(ix, iz + 1), H(ix + 1, iz + 1), fx), fz);
     }
 
     static float[] Smooth1D(float[] src, int radius)

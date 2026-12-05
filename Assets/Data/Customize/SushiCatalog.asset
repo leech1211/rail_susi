@@ -178,11 +178,11 @@ MonoBehaviour:
   - id: mayo
     displayName: "\uB9C8\uC694"
     price: 60
-    color: {r: 1, g: 0.97, b: 0.86, a: 1}
+    color: {r: 0.95, g: 0.92, b: 0.82, a: 1}
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
-    sauceStyle: 8
+    sauceStyle: 9
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0

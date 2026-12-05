@@ -77,9 +77,12 @@ public class SushiAppearance : MonoBehaviour
         float w = size.x, h = size.y, l = size.z;
         float bottom = -h * 0.5f;
 
-        // 밥: 아래 64%
+        // 밥: 아래 64% (모든 초밥 공통). 모델이 있으면 모델을 같은 상자 크기에 맞춰 넣는다
         float riceH = h * 0.64f;
-        Box("Rice", new Vector3(0f, bottom + riceH * 0.5f, 0f), new Vector3(w * 0.84f, riceH, l * 0.86f), catalog.riceColor);
+        var riceCenter = new Vector3(0f, bottom + riceH * 0.5f, 0f);
+        var riceSize = new Vector3(w * 0.84f, riceH, l * 0.86f);
+        if (catalog.riceMesh != null) Rice(riceCenter, riceSize);
+        else Box("Rice", riceCenter, riceSize, catalog.riceColor);
 
         // 네타: 밥 위를 덮고 앞뒤·양옆으로 살짝 늘어짐
         float netaH = h * 0.2f;
@@ -129,6 +132,36 @@ public class SushiAppearance : MonoBehaviour
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// 밥 메쉬를 넣고, 메쉬 경계를 재서 주어진 상자(center, size)에 꼭 맞게 늘린다.
+    /// → 모델 원본 크기·원점이 어떻든 초밥 크기 설정만 따르므로 모델을 바꿔 끼워도 코드 수정 없음.
+    /// 색은 텍스처 그대로 (MaterialPropertyBlock 안 씀).
+    /// </summary>
+    void Rice(Vector3 center, Vector3 size)
+    {
+        // 크기를 맞출 바깥 묶음(fit) → 긴 쪽을 Z로 돌린 메쉬
+        var fit = new GameObject("Rice").transform;
+        fit.SetParent(parts, false);
+        var go = new GameObject("RiceMesh");
+        go.layer = visual.gameObject.layer;
+        var t = go.transform;
+        t.SetParent(fit, false);
+        var rot = Quaternion.Euler(0f, catalog.riceModelYaw, 0f);
+        t.localRotation = rot;
+        go.AddComponent<MeshFilter>().sharedMesh = catalog.riceMesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = catalog.riceMaterial != null ? catalog.riceMaterial : catalog.partMaterial;
+
+        // 회전 후 경계 (y축 회전이라 8개 꼭짓점을 돌려 다시 감싼다)
+        var mb = catalog.riceMesh.bounds;
+        var b = new Bounds(rot * mb.center, Vector3.zero);
+        for (int i = 0; i < 8; i++)
+            b.Encapsulate(rot * (mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+
+        var s = new Vector3(size.x / Mathf.Max(b.size.x, 1e-4f), size.y / Mathf.Max(b.size.y, 1e-4f), size.z / Mathf.Max(b.size.z, 1e-4f));
+        fit.localScale = s;
+        fit.localPosition = center - Vector3.Scale(b.center, s);
     }
 
     void Box(string name, Vector3 pos, Vector3 size, Color color) => Box(name, pos, size, color, Quaternion.identity);

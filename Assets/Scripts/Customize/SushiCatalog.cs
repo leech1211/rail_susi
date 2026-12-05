@@ -35,6 +35,15 @@ public class SushiCatalog : ScriptableObject
     public Material partMaterial;
     public Color riceColor = new Color(0.97f, 0.96f, 0.92f);
 
+    [Header("밥 (모든 초밥 공통 — 꾸미기로 바꾸지 않는 부품)")]
+    [Tooltip("밥 메쉬 (GLB 안의 메쉬). 비우면 riceColor 상자로 대신. " +
+             "GLB 오브젝트가 아닌 메쉬만 참조 → GLB 내장 2048 텍스처가 웹 빌드에 딸려 들어가지 않음")]
+    public Mesh riceMesh;
+    [Tooltip("밥 머티리얼 (추출·축소한 텍스처 사용)")]
+    public Material riceMaterial;
+    [Tooltip("모델의 긴 쪽이 초밥 진행 방향(Z)이 되도록 돌리는 각도")]
+    public float riceModelYaw = 0f;
+
     public List<Part> cores = new();
     public List<Part> toppings = new();
 

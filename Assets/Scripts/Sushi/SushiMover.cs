@@ -39,6 +39,12 @@ public class SushiMover : MonoBehaviour
     [SerializeField] float bodyHalfLength = 0.5f;
     [Tooltip("점프 중 다른 초밥 위로 넘어가기. 현재 속도 차(약 0.2m/s)로는 0.6초 체공 동안 1m 초밥을 넘지 못해 착지 시 겹치므로 꺼 둠")]
     [SerializeField] bool canJumpOver = false;
+    [Tooltip("켜면 다른 초밥에 막히지 않고, 닿는 순간(뒤·옆 모두) 부딪힘 처리 후 잠시 깜빡이며 모든 충돌을 무시 (플레이어용). 끄면 기존처럼 앞·옆에서 막힘 (AI용)")]
+    [SerializeField] bool passThroughOnBump = false;
+    [Tooltip("부딪힌 뒤 충돌을 무시하는 시간 (초). 끝나는 순간 다른 초밥과 겹쳐 있으면 빠져나올 때까지 연장")]
+    [SerializeField] float ghostDuration = 1.5f;
+    [Tooltip("닿음 판정 여유 (m) — 옆에서 밀고 들어오는 AI(맞닿은 채 멈춤)도 부딪힘으로 잡기 위함")]
+    [SerializeField] float contactMargin = 0.03f;
 
     [Header("Dash")]
     [SerializeField] float dashDuration = 1f;
@@ -63,6 +69,7 @@ public class SushiMover : MonoBehaviour
     float jumpTimer, jumpCdTimer;
     int touchingEdge;        // -1 왼쪽 / 0 없음 / +1 오른쪽 (반동 이벤트 중복 방지)
     SushiMover blockedBy;    // 지금 앞을 막고 있는 초밥
+    float ghostTimer;        // > 0 이면 충돌 무시 (passThroughOnBump)
 
     // 레일 위의 모든 초밥 목록 (장애물·순위 계산이 물리 충돌 없이 레일 좌표로 판정할 때 사용)
     static readonly List<SushiMover> all = new();
@@ -99,6 +106,9 @@ public class SushiMover : MonoBehaviour
     public float MaxLateralSpeed => lateralSpeed;
     public float HeightOffset => heightOffset;
 
+    /// <summary>부딪힌 뒤 충돌 무시 중 (깜빡임 상태). 이 동안은 다른 초밥도 이 초밥에 막히지 않음.</summary>
+    public bool IsGhost => ghostTimer > 0f;
+    public float GhostDuration => ghostDuration;
     public bool IsDashing => dashTimer > 0f;
     public bool IsAirborne => jumpTimer > 0f;
     public float DashCooldownRemaining => dashCdTimer;
@@ -156,6 +166,7 @@ public class SushiMover : MonoBehaviour
         dashTimer = dashCdTimer = jumpTimer = jumpCdTimer = 0f;
         touchingEdge = 0;
         blockedBy = null;
+        ghostTimer = 0f;
         ApplyTransform();
         Revived?.Invoke(this);
     }
@@ -168,6 +179,7 @@ public class SushiMover : MonoBehaviour
         CanMove = false;
         lateralVel = lateralInput = 0f;
         dashTimer = jumpTimer = 0f;
+        ghostTimer = 0f;
         Eliminated?.Invoke(this, reason);
     }
 
@@ -189,6 +201,7 @@ public class SushiMover : MonoBehaviour
         dashTimer = dashCdTimer = jumpTimer = jumpCdTimer = 0f;
         touchingEdge = 0;
         blockedBy = null;
+        ghostTimer = 0f;
         ApplyTransform();
     }
 
@@ -223,26 +236,70 @@ public class SushiMover : MonoBehaviour
         dashCdTimer = Mathf.Max(0f, dashCdTimer - dt);
         jumpTimer = Mathf.Max(0f, jumpTimer - dt);
         jumpCdTimer = Mathf.Max(0f, jumpCdTimer - dt);
-        if (wasAirborne && !IsAirborne) { ResolveLanding(); Landed?.Invoke(); }
+        if (wasAirborne && !IsAirborne)
+        {
+            if (!passThroughOnBump) ResolveLanding();   // 통과형은 아래 닿음 판정이 착지 겹침까지 처리
+            Landed?.Invoke();
+        }
 
         if (CanMove)
         {
             int lapsBefore = CompletedLaps;
-            distance = ResolveForward(distance + CurrentSpeed * dt);
+            float wantedDistance = distance + CurrentSpeed * dt;
+            distance = passThroughOnBump ? wantedDistance : ResolveForward(wantedDistance);
             int lapsAfter = CompletedLaps;
             if (lapsAfter > lapsBefore) LapCompleted?.Invoke(lapsAfter);
 
             float targetVel = lateralInput * lateralSpeed;
             lateralVel = Mathf.Lerp(lateralVel, targetVel, 1f - Mathf.Exp(-lateralResponse * dt));
-            lateral = ResolveSideways(lateral + lateralVel * dt);
+            float wantedLateral = lateral + lateralVel * dt;
+            lateral = passThroughOnBump ? wantedLateral : ResolveSideways(wantedLateral);
 
             float limit = Mathf.Max(0f, rail.HalfWidth - bodyHalfWidth);
             if (lateral > limit) { lateral = limit; HitEdge(+1); }
             else if (lateral < -limit) { lateral = -limit; HitEdge(-1); }
             else if (Mathf.Abs(lateral) < limit - 0.15f) touchingEdge = 0;
+
+            if (passThroughOnBump) UpdateContact(dt);
         }
 
         ApplyTransform();
+    }
+
+    // ───────── 통과형 충돌 (플레이어): 막히지 않고, 닿으면 부딪힘 → 잠시 충돌 무시 ─────────
+
+    /// <summary>
+    /// 다른 초밥과 닿았는지(뒤·옆 모두, 여유 contactMargin) 확인. 충돌 무시 중이 아니면 Bumped + 충돌 무시 시작.
+    /// 충돌 무시가 끝나는 순간에도 겹쳐 있으면 빠져나올 때까지 연장 → 끝나자마자 같은 초밥에 또 부딪히지 않음.
+    /// </summary>
+    void UpdateContact(float dt)
+    {
+        SushiMover touching = FindContact(contactMargin);
+        if (ghostTimer > 0f)
+        {
+            ghostTimer -= dt;
+            if (ghostTimer <= 0f && FindContact(0f) != null) ghostTimer = 0.05f;   // 아직 겹침 → 조금 더
+            blockedBy = null;
+            return;
+        }
+        if (touching == null) { blockedBy = null; return; }
+        blockedBy = touching;
+        ghostTimer = ghostDuration;
+        Bumped?.Invoke(touching);
+    }
+
+    SushiMover FindContact(float margin)
+    {
+        float len = rail.Length;
+        foreach (var o in all)
+        {
+            if (o == this || o.IsEliminated || o.rail != rail) continue;
+            if (canJumpOver && (IsAirborne || o.IsAirborne)) continue;   // 점프로 넘어가는 중
+            if (Mathf.Abs(o.lateral - lateral) >= bodyHalfWidth + o.bodyHalfWidth + margin) continue;
+            if (Mathf.Abs(WrapDistance(o.distance - distance, len)) >= bodyHalfLength + o.bodyHalfLength + margin) continue;
+            return o;
+        }
+        return null;
     }
 
     // ───────── 초밥끼리 막힘 (레일 좌표로 처리, 물리 미사용) ─────────
@@ -309,6 +366,7 @@ public class SushiMover : MonoBehaviour
     bool Blocks(SushiMover o)
     {
         if (o == this || o.IsEliminated || o.rail != rail) return false;
+        if (IsGhost || o.IsGhost) return false;   // 부딪힌 뒤 충돌 무시 중인 초밥은 서로 막지 않음
         if (canJumpOver && (IsAirborne || o.IsAirborne)) return false;   // 점프로 넘어갈 수 있음
         return true;
     }

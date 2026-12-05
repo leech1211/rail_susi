@@ -23,9 +23,10 @@ public class SushiCatalog : ScriptableObject
     /// 소스를 바르는 방식 (디자인 문서 2.6 ①). 소스는 모델 없이 「방식 × 색·광택」 데이터로만 정의한다.
     /// Brush 붓자국 / Zigzag 촘촘히 뿌린 줄 / Dots 점 찍기 / Dollop 한 숟갈 얹기 / Drip 코팅 + 밥으로 살짝 번짐
     /// Splash 표면에 퍼진 얼룩·흐른 자국 / Under 네타 밑 밥 위에 바름 (가장자리로 살짝 보임)
+    /// Drizzle 짜서 얹은 두툼한 끈 (노즐 속도에 따라 굵기가 변하는 반타원 단면, 불투명 셰이더)
     /// 저장 데이터(카탈로그 에셋)에 숫자로 들어가므로 뒤에만 추가.
     /// </summary>
-    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under }
+    public enum SauceStyle { None, Brush, Zigzag, Dots, Dollop, Drip, Splash, Under, Drizzle }
 
     [Serializable]
     public class Part
@@ -74,6 +75,8 @@ public class SushiCatalog : ScriptableObject
 
     [Tooltip("소스 머티리얼 (Sushi/SauceGlaze: 반투명 + 광택, 정점 색 알파로 번짐 표현)")]
     public Material sauceMaterial;
+    [Tooltip("두툼한 소스 머티리얼 (Sushi/SauceThick: 불투명 + 랩 라이팅 + 투 로브 광택) — Drizzle 방식용")]
+    public Material sauceThickMaterial;
 
     public List<Part> PartsOf(Slot slot) => slot switch
     {

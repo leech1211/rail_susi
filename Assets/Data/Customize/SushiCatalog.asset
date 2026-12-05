@@ -182,7 +182,7 @@ MonoBehaviour:
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
-    sauceStyle: 2
+    sauceStyle: 8
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -193,7 +193,7 @@ MonoBehaviour:
     stripeColor: {r: 1, g: 1, b: 1, a: 0}
     shape: 0
     length: 1
-    sauceStyle: 2
+    sauceStyle: 8
     mesh: {fileID: 0}
     material: {fileID: 0}
     modelYaw: 0
@@ -220,3 +220,4 @@ MonoBehaviour:
     material: {fileID: 0}
     modelYaw: 0
   sauceMaterial: {fileID: 2100000, guid: a4f9499eda3d14940828312ca517d6fb, type: 2}
+  sauceThickMaterial: {fileID: 2100000, guid: bce83414536f7d54383302b120eff187, type: 2}

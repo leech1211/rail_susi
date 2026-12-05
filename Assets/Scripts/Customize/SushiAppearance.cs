@@ -37,6 +37,7 @@ public class SushiAppearance : MonoBehaviour
     static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     static readonly int ColorId = Shader.PropertyToID("_Color");
     static readonly int MaskTexId = Shader.PropertyToID("_MaskTex");
+    static readonly int SpecStrengthId = Shader.PropertyToID("_SpecStrength");
     static Mesh cubeMesh, sphereMesh, cylinderMesh;
     // 소스 셰이더는 정점 색 알파를 쓰므로 정점 색(흰색)을 넣은 복사본
     static Mesh coloredCube, coloredSphere;
@@ -230,6 +231,10 @@ public class SushiAppearance : MonoBehaviour
                 return top + SauceThinRadius;
             }
 
+            case SushiCatalog.SauceStyle.Drizzle:
+                if (catalog.sauceThickMaterial == null) return top;
+                return BuildDrizzle(sauce, topAt, nb, cx, halfW, halfL, top, seed);
+
             case SushiCatalog.SauceStyle.Dots:
                 for (int i = 0; i < 5; i++)
                 {
@@ -256,6 +261,242 @@ public class SushiAppearance : MonoBehaviour
     }
 
     const float SauceThinRadius = 0.014f;   // 뿌린 줄 굵기 (반지름, m)
+
+    // ── 짜서 얹은 소스 (Drizzle) ──
+    const float DrizzleWidthRatio = 0.1f;    // 평균 반폭 / 네타 반폭 (네타 폭의 약 1/10 굵기의 끈)
+    const float DrizzleHeightRatio = 1.05f;  // 높이 / 반폭 — 클수록 봉긋 (묽은 소스는 작게 → 납작하게 퍼짐)
+    const float DrizzlePasses = 4.5f;        // 네타를 가로지르는 왕복 횟수
+    const int DrizzleSamples = 320;          // 노즐 경로 샘플 수 (시간 등간격)
+    const int DrizzleSides = 16;             // 단면 둘레 정점 수
+    const int DrizzleCapRings = 5;           // 끝 반구 링 수
+
+    /// <summary>
+    /// 짜서 얹은 소스: 노즐이 지나간 경로를 따라 굵기가 변하는 반타원 끈.
+    /// 1) 노즐 경로: 네타 길이 방향으로 나아가며 폭 방향으로 왕복 (시간 등간격 샘플)
+    /// 2) 굵기 = 질량 보존: 단면적 A = Q / v → 반폭 a ∝ √(v̄ / v). 방향을 바꾸는 가장자리에서 느려져 굵게 맺힘
+    /// 3) 높이: 네타 윗면을 따라가고(밖으로 나가면 아래로 처짐), 먼저 짠 줄과 겹치는 곳은 그 위로 올라탐
+    /// 4) 단면: 위는 봉긋한 반타원 + 표면에 닿는 가장자리가 살짝 퍼진 발(표면 장력), 아래는 납작
+    /// 5) 시작은 뭉툭한 방울, 끝은 가늘어지며 반구로 닫힘. 정점 색 R = 접촉 그늘
+    /// 6) 끈 아래에 넓고 옅은 그림자 리본 → 네타 위에 얹힌 느낌
+    /// </summary>
+    float BuildDrizzle(SushiCatalog.Part sauce, System.Func<float, float, float> topAt, Bounds nb,
+                       float cx, float halfW, float halfL, float top, int seed)
+    {
+        var rng = new System.Random(seed ^ 0x5a5a);
+        float R(float min, float max) => min + (float)rng.NextDouble() * (max - min);
+        const int N = DrizzleSamples;
+        float spanL = halfL * 0.78f;
+        float wob = R(0f, 6.28f);
+
+        // 1) 노즐 경로 (위에서 본 XZ). 폭은 z마다 실제 네타 폭을 재되, 같은 z를 반복해 재지 않게 캐시
+        var halfCache = new Dictionary<int, float>();
+        float EdgeAt(float z, float side)
+        {
+            int key = Mathf.RoundToInt(z * 200f) * 2 + (side < 0f ? 0 : 1);
+            if (!halfCache.TryGetValue(key, out var e)) halfCache[key] = e = LocalHalfWidth(topAt, cx, z, side, halfW);
+            return e;
+        }
+        int passCount = Mathf.CeilToInt(DrizzlePasses * 2f) + 1;
+        var reach = new float[passCount];
+        for (int i = 0; i < passCount; i++) reach[i] = R(0.92f, 1.06f);   // 손으로 짠 듯 왕복마다 닿는 폭이 다름
+        // 꺾이는 곳의 회전 반지름이 끈 굵기보다 작으면 단면 링이 서로 접혀 찢어짐 →
+        // 꺾일 때만 노즐이 앞으로 더 나아가게(z에 sin 2φ 항) 해서 반지름 ≥ rMin 보장. 가운데는 살짝 S자로 휨 (손으로 짠 느낌)
+        float phRate = DrizzlePasses * Mathf.PI * 2f, zRate = spanL * 2f;
+        float rMin = halfW * DrizzleWidthRatio * 1.45f * 1.4f;
+        float loopB = Mathf.Max(0f, (Mathf.Sqrt(rMin * halfW * phRate * phRate) - zRate) / (2f * phRate));
+        var xz = new Vector2[N];
+        for (int k = 0; k < N; k++)
+        {
+            float t = k / (N - 1f);
+            float ph = t * phRate;
+            float s = Mathf.Cos(ph);
+            float z = nb.center.z + Mathf.Lerp(-spanL, spanL, t) + loopB * Mathf.Sin(2f * ph) + 0.008f * Mathf.Sin(t * 23f + wob);
+            float r = reach[Mathf.Clamp((int)(ph / Mathf.PI + 0.5f), 0, passCount - 1)];
+            float x = cx + s * EdgeAt(z, s) * r;
+            xz[k] = new Vector2(x, z);
+        }
+
+        // 2) 굵기: 노즐 속도 v에 반비례하는 단면적 (+ 손떨림처럼 흐름이 조금씩 변함)
+        var speed = new float[N];
+        float vMean = 0f;
+        for (int k = 0; k < N; k++)
+        {
+            var d = xz[Mathf.Min(k + 1, N - 1)] - xz[Mathf.Max(k - 1, 0)];
+            speed[k] = Mathf.Max(d.magnitude, 1e-5f);
+            vMean += speed[k];
+        }
+        vMean /= N;
+        var a = new float[N];
+        for (int k = 0; k < N; k++)
+        {
+            float flow = 1f + 0.3f * (ValueNoise(k * 0.09f, seed) - 0.5f);
+            a[k] = halfW * DrizzleWidthRatio * Mathf.Clamp(Mathf.Sqrt(flow * vMean / speed[k]), 0.7f, 1.45f);
+        }
+        a = Smooth1D(a, 3);   // 흐름은 연속적 → 굵기도 부드럽게
+        for (int k = 0; k < N; k++)
+        {
+            float t = k / (N - 1f);
+            a[k] *= Mathf.Lerp(1.25f, 1f, Mathf.SmoothStep(0f, 1f, t / 0.04f));          // 시작: 처음 짤 때 뭉친 방울
+            a[k] *= Mathf.Lerp(0.45f, 1f, Mathf.SmoothStep(0f, 1f, (1f - t) / 0.08f));   // 끝: 힘을 빼며 가늘어짐
+        }
+
+        // 3) 높이: 네타 윗면(밖이면 처짐) + 먼저 짠 줄 위로 올라탐
+        var y = new float[N];
+        for (int k = 0; k < N; k++) y[k] = DrapedTop(topAt, xz[k].x, xz[k].y, cx, halfW, top);
+        y = Smooth1D(y, 2);
+        var lift = new float[N];
+        for (int k = 0; k < N; k++)
+        {
+            float pathLen = 0f;
+            for (int j = k - 1; j >= 0; j--)
+            {
+                pathLen += (xz[j + 1] - xz[j]).magnitude;
+                if (pathLen < (a[k] + a[j]) * 2f) continue;   // 바로 앞 구간(자기 자신)은 제외
+                float reachR = (a[k] + a[j]) * 0.95f;
+                float d = (xz[k] - xz[j]).magnitude;
+                if (d >= reachR) continue;
+                float o = Mathf.SmoothStep(0f, 1f, 1f - d / reachR);
+                lift[k] = Mathf.Max(lift[k], o * a[j] * DrizzleHeightRatio * 0.8f + (y[j] + lift[j] - y[k]) * o);
+            }
+        }
+        lift = Smooth1D(lift, 2);
+
+        // 4) 링 (중심·접선·단면 축·반폭·스케일) — 앞뒤에 반구 뚜껑 링을 붙인다
+        var centers = new List<Vector3>(); var tans = new List<Vector3>(); var ups = new List<Vector3>();
+        var radii = new List<float>(); var scales = new List<float>();
+        var pts = new Vector3[N];
+        for (int k = 0; k < N; k++) pts[k] = new Vector3(xz[k].x, y[k] + Mathf.Max(lift[k], 0f), xz[k].y);
+        Vector3 SurfaceUp(Vector3 p)
+        {
+            const float e = 0.008f;
+            float hx0 = topAt(p.x - e, p.z), hx1 = topAt(p.x + e, p.z), hz0 = topAt(p.x, p.z - e), hz1 = topAt(p.x, p.z + e);
+            if (hx0 == float.MinValue || hx1 == float.MinValue || hz0 == float.MinValue || hz1 == float.MinValue) return Vector3.up;
+            var n = new Vector3(-(hx1 - hx0) / (2f * e), 1f, -(hz1 - hz0) / (2f * e)).normalized;
+            return Vector3.Slerp(Vector3.up, n, 0.75f);
+        }
+        Vector3 Tan(int k) => (pts[Mathf.Min(k + 1, N - 1)] - pts[Mathf.Max(k - 1, 0)]).normalized;
+
+        void AddRing(Vector3 c, Vector3 t, Vector3 up, float r, float sc)
+        { centers.Add(c); tans.Add(t); ups.Add(up); radii.Add(r); scales.Add(sc); }
+
+        float maxH = 0f;
+        for (int k = 0; k < N; k++) maxH = Mathf.Max(maxH, a[k] * DrizzleHeightRatio + lift[k]);
+        // 시작 뚜껑 (바깥 → 안쪽 순서)
+        {
+            var t0 = Tan(0); var up0 = SurfaceUp(pts[0]);
+            for (int c = DrizzleCapRings; c >= 1; c--)
+            {
+                float f = c / (float)DrizzleCapRings;
+                AddRing(pts[0] - t0 * (f * a[0] * 0.85f), t0, up0, a[0], Mathf.Sqrt(1f - f * f));
+            }
+        }
+        for (int k = 0; k < N; k++) AddRing(pts[k], Tan(k), SurfaceUp(pts[k]), a[k], 1f);
+        {
+            var t1 = Tan(N - 1); var up1 = SurfaceUp(pts[N - 1]);
+            for (int c = 1; c <= DrizzleCapRings; c++)
+            {
+                float f = c / (float)DrizzleCapRings;
+                AddRing(pts[N - 1] + t1 * (f * a[N - 1] * 0.85f), t1, up1, a[N - 1], Mathf.Sqrt(1f - f * f));
+            }
+        }
+
+        // 5) 단면 메쉬
+        const int S = DrizzleSides;
+        int rings = centers.Count;
+        var verts = new Vector3[rings * S];
+        var colors = new Color[verts.Length];
+        for (int i = 0; i < rings; i++)
+        {
+            var t = tans[i];
+            var side = Vector3.Cross(ups[i], t);
+            side = side.sqrMagnitude < 1e-6f ? Vector3.right : side.normalized;
+            var up = Vector3.Cross(t, side).normalized;
+            float r = radii[i], hgt = r * DrizzleHeightRatio, sc = scales[i];
+            // 중심을 표면보다 살짝 아래로 → 휜 표면에서도 가장자리가 뜨지 않음
+            var c = centers[i] - up * (hgt * 0.08f);
+            for (int s = 0; s < S; s++)
+            {
+                float ang = s / (float)S * Mathf.PI * 2f;
+                float cs = Mathf.Cos(ang), sn = Mathf.Sin(ang);
+                float u = cs * r * (1f + 0.16f * Mathf.Pow(1f - Mathf.Abs(sn), 3f));   // 표면에 닿는 가장자리 발
+                float v = sn >= 0f ? Mathf.Pow(sn, 0.8f) * hgt : sn * hgt * 0.3f;          // 위는 봉긋, 아래는 납작
+                verts[i * S + s] = c + (side * u + up * v) * sc;
+                float ao = Mathf.Lerp(0.5f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.3f, 0.7f, sn)));
+                colors[i * S + s] = new Color(ao, ao, ao, 1f);
+            }
+        }
+        var tris = new List<int>(rings * S * 6);
+        for (int i = 1; i < rings; i++)
+        {
+            int b0 = (i - 1) * S, b1 = i * S;
+            for (int s = 0; s < S; s++)
+            {
+                int s1 = (s + 1) % S;
+                // 바깥을 향하는 감김 (Unity: 시계 방향이 앞면)
+                tris.Add(b0 + s); tris.Add(b1 + s1); tris.Add(b1 + s);
+                tris.Add(b0 + s); tris.Add(b0 + s1); tris.Add(b1 + s1);
+            }
+        }
+        var mesh = new Mesh { name = "SauceDrizzle" };
+        mesh.vertices = verts;
+        mesh.colors = colors;
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        // 끝 꼭짓점(스케일 0, 한 점에 모인 링)은 법선이 흐트러지므로 접선 방향으로
+        var normals = mesh.normals;
+        for (int s = 0; s < S; s++) { normals[s] = -tans[0]; normals[(rings - 1) * S + s] = tans[rings - 1]; }
+        mesh.normals = normals;
+        mesh.RecalculateBounds();
+        generatedMeshes.Add(mesh);
+        AddSauceMesh("SauceDrizzle", mesh, sauce.color, null, catalog.sauceThickMaterial);
+
+        // 6) 접촉 그림자 리본: 끈보다 넓고, 가운데 진하고 가장자리로 사라짐
+        var sv = new Vector3[N * 3];
+        var sc2 = new Color[sv.Length];
+        var st = new List<int>(N * 12);
+        for (int k = 0; k < N; k++)
+        {
+            var up = SurfaceUp(pts[k]);
+            var side = Vector3.Cross(up, Tan(k)).normalized;
+            var basePt = new Vector3(xz[k].x, y[k] + 0.0015f, xz[k].y);
+            float w = a[k] * 1.9f;
+            sv[k * 3] = basePt - side * w; sv[k * 3 + 1] = basePt; sv[k * 3 + 2] = basePt + side * w;
+            float fade = Mathf.SmoothStep(0f, 1f, Mathf.Min(k, N - 1 - k) / 6f);
+            sc2[k * 3] = new Color(1f, 1f, 1f, 0f); sc2[k * 3 + 1] = new Color(1f, 1f, 1f, fade); sc2[k * 3 + 2] = new Color(1f, 1f, 1f, 0f);
+            if (k == 0) continue;
+            int p = (k - 1) * 3, q = k * 3;
+            for (int j = 0; j < 2; j++)
+            {
+                st.Add(p + j); st.Add(q + j); st.Add(q + j + 1);
+                st.Add(p + j); st.Add(q + j + 1); st.Add(p + j + 1);
+            }
+        }
+        var shadow = new Mesh { name = "SauceDrizzleShadow" };
+        shadow.vertices = sv;
+        shadow.colors = sc2;
+        var sn2 = new Vector3[sv.Length];
+        for (int i = 0; i < sn2.Length; i++) sn2[i] = Vector3.up;
+        shadow.normals = sn2;
+        shadow.uv = new Vector2[sv.Length];
+        shadow.SetTriangles(st, 0);
+        shadow.RecalculateBounds();
+        generatedMeshes.Add(shadow);
+        AddSauceMesh("SauceDrizzleShadow", shadow, new Color(0.12f, 0.04f, 0.02f, 0.3f), null, catalog.sauceMaterial, 0f);
+
+        return top + maxH;
+    }
+
+    static float[] Smooth1D(float[] src, int radius)
+    {
+        var dst = new float[src.Length];
+        for (int k = 0; k < src.Length; k++)
+        {
+            float sum = 0f; int cnt = 0;
+            for (int o = -radius; o <= radius; o++) { sum += src[Mathf.Clamp(k + o, 0, src.Length - 1)]; cnt++; }
+            dst[k] = sum / cnt;
+        }
+        return dst;
+    }
 
     /// <summary>네타 위 높이. 네타 밖(가장자리 너머)이면 가장자리 높이에서 벗어난 거리만큼 아래로 → 줄이 흘러내림</summary>
     static float DrapedTop(System.Func<float, float, float> topAt, float x, float z, float cx, float halfW, float fallback)
@@ -633,18 +874,19 @@ public class SushiAppearance : MonoBehaviour
         return mesh;
     }
 
-    void AddSauceMesh(string name, Mesh mesh, Color color, Texture mask)
+    void AddSauceMesh(string name, Mesh mesh, Color color, Texture mask, Material material = null, float specular = -1f)
     {
         var go = new GameObject(name);
         go.layer = visual.gameObject.layer;
         go.transform.SetParent(parts, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var mr = go.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = catalog.sauceMaterial;
+        mr.sharedMaterial = material != null ? material : catalog.sauceMaterial;
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         mpb.Clear();
         mpb.SetColor(BaseColorId, color);
         if (mask != null) mpb.SetTexture(MaskTexId, mask);
+        if (specular >= 0f) mpb.SetFloat(SpecStrengthId, specular);
         mr.SetPropertyBlock(mpb);
     }
 

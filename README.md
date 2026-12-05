@@ -5,7 +5,7 @@
 
 - **엔진**: Unity 6 (6000.6.3f1) · URP
 - **플랫폼**: 웹 브라우저 (WebGL 빌드)
-- **현재 단계**: M2 싱글플레이 코어 루프 — 플레이 → 밥알 → 초밥 꾸미기 → 다시 플레이 (맵 1개: M1_Prototype)
+- **현재 단계**: M2 싱글플레이 코어 루프 — 인트로 → 로비 → (초밥 꾸미기) → 게임 → 결과 → 로비 (맵 1개: M1_Prototype = 기술 프로토타입 씬)
 
 ---
 
@@ -17,7 +17,7 @@
 - 다른 초밥(AI)에 **뒤나 옆에서 닿으면** 부딪힘: 신선도가 깎이고 내 초밥이 잠시 **깜빡이며 모든 충돌을 무시**(멈추지 않고 통과). 앞 초밥 바로 뒤에서 아슬아슬하게 피하면 **아슬아슬 회피** 점수 + 콤보
 - 시간이 갈수록 난이도가 올라감(신선도 감소 가속, 초밥·손님 증가, 젓가락 빨라짐) → 게임은 언젠가 반드시 끝남
 - 점수 = **생존 점수**(초당, 단계별 배율) + **아슬아슬 회피 점수**. 맵별 최고 기록 저장
-- 레일 위에 줄지어 놓인 **밥알**(재화)을 지나가며 먹는다 (점프 중에도 먹음). 판이 끝나면 먹은 만큼 지갑에 들어감 → 결과 화면의 **초밥 꾸미기**에서 재료(연어·계란·참치·소고기)와 토핑(깨·쪽파·날치알)을 사서 장착. 외형만 바뀌고 레이싱 성능은 모두 같다
+- 레일 위에 줄지어 놓인 **밥알**(재화)을 지나가며 먹는다 (점프 중에도 먹음). 판이 끝나면 먹은 만큼 지갑에 들어감 → 로비의 **초밥 꾸미기**에서 재료(연어·계란·참치·소고기)와 토핑(깨·쪽파·날치알)을 사서 장착. 외형만 바뀌고 레이싱 성능은 모두 같다
 
 ## 조작
 
@@ -27,7 +27,8 @@
 | 점프 (초밥 하나를 뛰어넘을 수 있음) | Space | South 버튼 |
 | 대시 | Left Shift | 왼쪽 스틱 누르기 |
 | 다시 하기 (결과 화면) | R (또는 선택된 버튼에서 Enter) | Start |
-| 꾸미기 화면 닫기 | Esc | East 버튼 |
+| 로비로 (결과 화면) · 꾸미기에서 로비로 · 로비에서 처음 화면으로 | Esc | East 버튼 |
+| 화면 버튼 고르기·누르기 (인트로는 아무 키) | 방향키 · Enter / 마우스 | 왼쪽 스틱 · South 버튼 |
 
 > 정확한 바인딩은 `Assets/InputSystem_Actions.inputactions` 기준.
 
@@ -40,7 +41,7 @@
    git lfs install
    git clone https://github.com/leech1211/rail_susi.git
    ```
-2. Unity Hub에서 **Unity 6000.6.3f1**로 폴더를 엽니다. (`Library/`는 저장소에 없으므로 첫 실행 때 다시 만들어집니다)
+3. `Assets/Scenes/Intro.unity`를 열고 Play (게임만 바로 보려면 `M1_Prototype.unity`).
 3. `Assets/Scenes/M1_Prototype.unity`를 열고 Play.
 4. 웹 빌드: Unity Hub에서 **Web Build Support** 모듈 설치 → File ▸ Build Profiles ▸ Web.
 
@@ -60,7 +61,7 @@
 ## 폴더 구조
 
 ```
-Assets/
+  Scenes/       Intro(제목) → Lobby(시작·꾸미기) → Customize(초밥 꾸미기) → M1_Prototype(게임, 기술 프로토타입 맵)
   Scenes/M1_Prototype.unity      M1 플레이 씬
   Scripts/
     Core/        GameManager(한 판의 흐름), ScoreBoard(출처별 점수판), BestRecordStore(맵별 최고 기록)
@@ -70,7 +71,7 @@ Assets/
     Items/       간장 종지 + 배치기, RiceGrainField(레일 위 밥알 배치·획득)
     Spawning/    SushiPool(오브젝트 풀), ChefSpawner(쉐프가 초밥 추가)
     Difficulty/  DifficultyProfile(데이터), DifficultyDirector(시간에 따라 값 적용)
-    Camera/      카메라 목표점, 대시 시야각 효과
+    UI/          GameHud, ResultScreen, HudPopup, IntroScreen, LobbyScreen, CustomizePanel + CustomizeScene(꾸미기 화면·씬), SelectedPop
     UI/          GameHud, ResultScreen, HudPopup, CustomizePanel(꾸미기 화면)
     Features/    떼어 낼 수 있는 점수 모듈 (CloseCall = 아슬아슬 회피, Survival = 생존 점수)
     Economy/     Wallet(밥알 지갑, 로컬 저장), GameReward(이번 판에 먹은 밥알을 세어 판이 끝나면 입금)

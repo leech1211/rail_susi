@@ -46,6 +46,8 @@ public class GameManager : MonoBehaviour
     /// <summary>이번 판 생존 시간 (플레이 중에만 증가)</summary>
     public float SurvivalTime { get; private set; }
     public GameResult LastResult { get; private set; }
+    /// <summary>결과 화면 위에 다른 화면(꾸미기 등)이 열려 있으면 재시작 키를 막는다.</summary>
+    public bool RestartKeysBlocked { get; set; }
 
     public event Action<State> StateChanged;
     public event Action GameStarted;               // 카운트다운이 끝나고 조작 시작
@@ -122,7 +124,7 @@ public class GameManager : MonoBehaviour
                 break;
 
             case State.Result:
-                if (RestartPressed()) NewGame();
+                if (!RestartKeysBlocked && RestartPressed()) NewGame();
                 break;
         }
     }
@@ -157,7 +159,8 @@ public class GameManager : MonoBehaviour
         StateChanged?.Invoke(s);
     }
 
+    // Enter는 결과 화면에서 선택된 버튼(다시 하기 / 꾸미기)을 누르는 키로 UI가 처리 → 여기서는 R·Start만
     static bool RestartPressed() =>
-        (Keyboard.current != null && (Keyboard.current.rKey.wasPressedThisFrame || Keyboard.current.enterKey.wasPressedThisFrame))
+        (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
         || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
 }

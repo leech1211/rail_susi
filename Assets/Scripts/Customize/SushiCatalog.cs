@@ -1,0 +1,55 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// 꾸미기 부품 목록 (데이터). 슬롯별로 고를 수 있는 부품과 가격·색·모양을 에셋 하나에 둔다.
+/// - 부품 추가 = 이 에셋에 항목 추가 (코드 수정 없음)
+/// - id는 저장 키로 쓰이므로 한 번 정하면 바꾸지 않는다 (표시 이름은 자유롭게 변경 가능)
+/// - 슬롯마다 첫 번째 항목이 기본(무료·처음부터 보유)
+/// 기획서의 초밥 구성(모양 + 코어 재료 + 익힘 + 소스 + 토핑) 중 M2는 코어 재료·토핑만. 나머지 슬롯은 enum에 추가해 확장.
+/// 레이싱 성능에는 영향 없음 (4차 결정) — 외형 전용.
+/// </summary>
+[CreateAssetMenu(menuName = "Sushi/Sushi Catalog", fileName = "SushiCatalog")]
+public class SushiCatalog : ScriptableObject
+{
+    public enum Slot { Core, Topping }
+
+    /// <summary>토핑 모양 (회색 박스 단계의 간단한 도형 조합 — 아트 단계에서 모델로 교체)</summary>
+    public enum ToppingShape { None, Seeds, Scallion, Roe }
+
+    [Serializable]
+    public class Part
+    {
+        public string id;
+        public string displayName;
+        public int price;
+        public Color color = Color.white;
+        [Tooltip("코어 재료: 줄무늬 색 (알파 0이면 줄무늬 없음)")]
+        public Color stripeColor = new Color(1f, 1f, 1f, 0f);
+        [Tooltip("토핑 전용")]
+        public ToppingShape shape;
+    }
+
+    [Tooltip("모든 부품이 같이 쓰는 머티리얼 (색은 MaterialPropertyBlock으로)")]
+    public Material partMaterial;
+    public Color riceColor = new Color(0.97f, 0.96f, 0.92f);
+
+    public List<Part> cores = new();
+    public List<Part> toppings = new();
+
+    public List<Part> PartsOf(Slot slot) => slot == Slot.Core ? cores : toppings;
+
+    public Part Find(Slot slot, string id)
+    {
+        var list = PartsOf(slot);
+        foreach (var p in list) if (p.id == id) return p;
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    public Part Default(Slot slot)
+    {
+        var list = PartsOf(slot);
+        return list.Count > 0 ? list[0] : null;
+    }
+}

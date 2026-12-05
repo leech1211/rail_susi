@@ -24,31 +24,78 @@ public class ResultScreen : MonoBehaviour
     [Tooltip("나타날 때 페이드 시간 (실제 시간)")]
     [SerializeField] float fadeTime = 0.25f;
 
+    [Header("M2 — 재화·꾸미기 (없으면 생략)")]
+    [SerializeField] GameReward reward;
+    [SerializeField] TMP_Text rewardText;
+    [SerializeField] Button customizeButton;
+    [SerializeField] CustomizePanel customize;
+
     float fade = -1f;
+    bool cardHidden;   // 꾸미기 화면이 위에 열려 있음
 
     void Awake()
     {
         Hide();
         if (restartButton != null) restartButton.onClick.AddListener(() => { if (game != null) game.NewGame(); });
+        if (customizeButton != null && customize != null) customizeButton.onClick.AddListener(OpenCustomize);
     }
 
     void OnEnable()
     {
         if (records != null) records.RecordChecked += Show;
         if (game != null) game.StateChanged += OnStateChanged;
+        if (reward != null) reward.Rewarded += OnRewarded;
+        if (customize != null) customize.Closed += OnCustomizeClosed;
     }
 
     void OnDisable()
     {
         if (records != null) records.RecordChecked -= Show;
         if (game != null) game.StateChanged -= OnStateChanged;
+        if (reward != null) reward.Rewarded -= OnRewarded;
+        if (customize != null) customize.Closed -= OnCustomizeClosed;
     }
 
-    void OnStateChanged(GameManager.State s) { if (s != GameManager.State.Result) Hide(); }
+    void OnStateChanged(GameManager.State s)
+    {
+        if (s == GameManager.State.Result) return;
+        if (customize != null) customize.Close();
+        Hide();
+    }
+
+    void OnRewarded(int earned, int balance)
+    {
+        if (rewardText != null) rewardText.text = $"<color=#FFD866>+{earned:N0} 밥알</color>   <size=80%><color=#BBBBBB>보유 {balance:N0}</color></size>";
+    }
+
+    // 꾸미기 화면이 열린 동안 결과 카드는 숨겼다가, 닫히면 다시 보여 준다
+    void OpenCustomize()
+    {
+        SetCardVisible(false);
+        customize.Open();
+    }
+
+    void OnCustomizeClosed()
+    {
+        if (fade < 0f) return;   // 결과 화면이 아닌 상태에서 닫힘 (재시작 등)
+        SetCardVisible(true);
+        if (customizeButton != null) customizeButton.Select();
+    }
+
+    void SetCardVisible(bool on)
+    {
+        if (panel == null) return;
+        panel.alpha = on ? 1f : 0f;
+        panel.interactable = on;
+        panel.blocksRaycasts = on;
+        cardHidden = !on;
+        if (on) fade = fadeTime;   // 페이드 없이 바로
+    }
 
     void Hide()
     {
         fade = -1f;
+        cardHidden = false;
         if (panel == null) return;
         panel.alpha = 0f;
         panel.interactable = false;
@@ -88,7 +135,7 @@ public class ResultScreen : MonoBehaviour
     {
         if (fade < 0f || panel == null) return;
         fade += Time.unscaledDeltaTime;
-        panel.alpha = Mathf.Clamp01(fade / Mathf.Max(0.01f, fadeTime));
+        if (!cardHidden) panel.alpha = Mathf.Clamp01(fade / Mathf.Max(0.01f, fadeTime));
         if (newBadge.gameObject.activeSelf)   // 신기록 배지 살짝 맥동
             newBadge.transform.localScale = Vector3.one * (1f + 0.06f * Mathf.Sin(Time.unscaledTime * 6f));
     }

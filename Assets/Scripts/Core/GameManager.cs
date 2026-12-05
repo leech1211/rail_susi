@@ -34,6 +34,7 @@ public class GameManager : MonoBehaviour
     [SerializeField] DifficultyDirector difficulty;
     [SerializeField] ChefSpawner chef;
     [SerializeField] SoySauceSpawner soySauce;
+    [SerializeField] RiceGrainField riceGrains;
 
     [Header("Timing (실제 시간, 초)")]
     [SerializeField] float countdownSeconds = 3f;
@@ -84,6 +85,8 @@ public class GameManager : MonoBehaviour
         if (chef != null) chef.ResetAll();
         // 6) 간장 종지
         if (soySauce != null) soySauce.ResetAll();
+        // 7) 밥알: 남은 것 회수 후 플레이어 앞쪽부터 다시 깔기 (플레이어 위치 기준 → 2번 다음)
+        if (riceGrains != null) riceGrains.ResetAll();
 
         SurvivalTime = 0f;
         resultTimer = -1f;

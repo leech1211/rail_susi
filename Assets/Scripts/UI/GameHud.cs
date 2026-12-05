@@ -20,6 +20,7 @@ public class GameHud : MonoBehaviour
     [SerializeField] BumpDamage bumpDamage;
     [SerializeField] DifficultyDirector difficulty;
     [SerializeField] SoySauceSpawner soySauce;
+    [SerializeField] GameReward reward;
 
     [Header("UI")]
     [SerializeField] CanvasGroup root;
@@ -28,6 +29,8 @@ public class GameHud : MonoBehaviour
     [SerializeField] TMP_Text freshnessText;
     [SerializeField] TMP_Text timeText;
     [SerializeField] TMP_Text levelText;
+    [Tooltip("이번 판에 먹은 밥알")]
+    [SerializeField] TMP_Text riceText;
     [SerializeField] TMP_Text countdownText;
     [SerializeField] HudPopup freshnessPopup;
     [SerializeField] HudPopup bannerPopup;
@@ -55,6 +58,7 @@ public class GameHud : MonoBehaviour
         if (scoreBoard != null) scoreBoard.ScoreAdded += OnScoreAdded;
         if (bumpDamage != null) bumpDamage.Damaged += OnBumped;
         if (soySauce != null) soySauce.ItemCollected += OnSoySauce;
+        if (reward != null) reward.RunRiceChanged += OnRunRice;
         if (difficulty != null) difficulty.LevelChanged += OnLevelChanged;
         if (game != null) game.StateChanged += OnStateChanged;
     }
@@ -64,11 +68,24 @@ public class GameHud : MonoBehaviour
         if (scoreBoard != null) scoreBoard.ScoreAdded -= OnScoreAdded;
         if (bumpDamage != null) bumpDamage.Damaged -= OnBumped;
         if (soySauce != null) soySauce.ItemCollected -= OnSoySauce;
+        if (reward != null) reward.RunRiceChanged -= OnRunRice;
         if (difficulty != null) difficulty.LevelChanged -= OnLevelChanged;
         if (game != null) game.StateChanged -= OnStateChanged;
     }
 
-    void Start() { if (game != null) OnStateChanged(game.Current); }
+    void Start()
+    {
+        if (game != null) OnStateChanged(game.Current);
+        if (reward != null) OnRunRice(reward.RunRice);
+    }
+
+    float ricePunch;
+    void OnRunRice(int total)
+    {
+        if (riceText == null) return;
+        riceText.text = $"밥알  {total:N0}";
+        if (total > 0) ricePunch = 1f;
+    }
 
     void OnScoreAdded(string source, int points, int total) { if (points >= punchMinPoints) scorePunch = 1f; }
     void OnBumped(SushiMover other, float amount) => freshnessPopup?.Play($"부딪힘 -{amount:0}", BumpColor);
@@ -97,6 +114,8 @@ public class GameHud : MonoBehaviour
         UpdateFreshness();
         UpdateTimeAndLevel();
         UpdateCountdown();
+        ricePunch = Mathf.Max(0f, ricePunch - dt * 6f);
+        if (riceText != null) riceText.rectTransform.localScale = Vector3.one * (1f + 0.2f * ricePunch);
     }
 
     void UpdateScore(float dt)

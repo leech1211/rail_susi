@@ -13,9 +13,17 @@ using UnityEngine.Rendering;
 public static class CookedNetaCapture
 {
     const string CatalogPath = "Assets/Data/Customize/SushiCatalog.asset";
-    const string AburiMatPath = "Assets/Materials/M_SalmonNeta_Aburi.mat";
+    const string AburiMatPath = "Assets/Materials/M_SalmonNeta_AburiShaderTest.mat";
     const string RawTexPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Raw_Color.png";
     const string OutDir = "Docs/DevLog/images";
+
+    // 아부리 네타 모델 (Tripo H3.1 텍스처·형태 고품질, 18크레딧)
+    const string AburiModelPath = "Assets/Art/Models/Sushi/SalmonNeta_Aburi.glb";
+    const string AburiColorPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.jpg";
+    const string AburiNormalPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Normal.png";
+    const string AburiModelMatPath = "Assets/Materials/M_SalmonNeta_Aburi.mat";
+    // 기름 광택: 생 연어 머티리얼(0.8)보다 매끈하게
+    const float AburiRoughness = 0.4f;
 
     public static void RunBatch()
     {
@@ -23,6 +31,88 @@ public static class CookedNetaCapture
         try { Capture(); }
         catch (System.Exception e) { Debug.LogException(e); code = 1; }
         EditorApplication.Exit(code);
+    }
+
+    public static void RunBatchAburiModel()
+    {
+        int code = 0;
+        try { CaptureAburiModel(); }
+        catch (System.Exception e) { Debug.LogException(e); code = 1; }
+        EditorApplication.Exit(code);
+    }
+
+    /// <summary>
+    /// 아부리 네타 모델 비교: 지금 생 연어 / 생 연어 + 광택(거칠기만 낮춤) / 아부리 모델.
+    /// 아부리 텍스처 가져오기 설정(1024, 노멀맵)과 머티리얼(M_SalmonNeta_Aburi)도 여기서 만든다.
+    /// </summary>
+    public static void CaptureAburiModel()
+    {
+        ShaderUtil.allowAsyncCompilation = false;
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        var catalog = AssetDatabase.LoadAssetAtPath<SushiCatalog>(CatalogPath);
+        var raw = catalog.Find(SushiCatalog.Slot.Core, "salmon");
+        var aburiMesh = LoadMesh(AburiModelPath);
+        var aburiMat = EnsureAburiModelMaterial(raw.material);
+        var rawGloss = new Material(raw.material) { name = "Raw_Gloss" };
+        rawGloss.SetFloat("roughnessFactor", AburiRoughness);
+
+        SetupLighting();
+        var plateMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        plateMat.SetColor("_BaseColor", new Color(0.93f, 0.92f, 0.9f));
+
+        var parts = new[]
+        {
+            new SushiCatalog.Part { id = "raw_current", mesh = raw.mesh, material = raw.material, modelYaw = raw.modelYaw },
+            new SushiCatalog.Part { id = "raw_gloss", mesh = raw.mesh, material = rawGloss, modelYaw = raw.modelYaw },
+            new SushiCatalog.Part { id = "aburi_model", mesh = aburiMesh, material = aburiMat, modelYaw = raw.modelYaw },
+        };
+        const float spacing = 0.95f;
+        for (int k = 0; k < parts.Length; k++)
+            MakeSushi(catalog, parts[k], new Vector3((k - 1) * spacing, 0f, 0f), plateMat);
+
+        Directory.CreateDirectory(OutDir);
+        Shoot(new Vector3(0f, 1.55f, -2.05f), new Vector3(0f, 0.12f, 0.05f), 27f, 1800, 720, Path.Combine(OutDir, "model_aburi_test.png"));
+        Shoot(new Vector3(spacing + 0.55f, 0.75f, -0.75f), new Vector3(spacing, 0.2f, 0f), 30f, 1200, 900, Path.Combine(OutDir, "model_aburi_closeup.png"));
+        // 옆에서 (두께·밥 덮는 모양 확인)
+        Shoot(new Vector3(spacing + 1.3f, 0.35f, 0f), new Vector3(spacing, 0.05f, 0f), 30f, 1200, 700, Path.Combine(OutDir, "model_aburi_side.png"));
+        Debug.Log($"[CookedNetaCapture] 아부리 모델 bounds={aburiMesh.bounds.size} 완료");
+    }
+
+    static Mesh LoadMesh(string path)
+    {
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            if (o is Mesh m) return m;
+        throw new System.Exception("메쉬를 찾지 못함: " + path);
+    }
+
+    static void SetTextureImport(string path, bool normal)
+    {
+        var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+        imp.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        imp.maxTextureSize = 1024;   // 소품 512보다 크게: 흰 줄·그을음이 흐려지지 않게 (CLAUDE.md 큰 오브젝트 기준)
+        imp.textureCompression = TextureImporterCompression.Compressed;
+        imp.SaveAndReimport();
+    }
+
+    static Material EnsureAburiModelMaterial(Material rawTemplate)
+    {
+        SetTextureImport(AburiColorPath, false);
+        SetTextureImport(AburiNormalPath, true);
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(AburiModelMatPath);
+        if (mat == null)
+        {
+            mat = new Material(rawTemplate) { name = "M_SalmonNeta_Aburi" };   // 생 연어와 같은 glTF 셰이더
+            AssetDatabase.CreateAsset(mat, AburiModelMatPath);
+        }
+        mat.SetTexture("baseColorTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiColorPath));
+        mat.SetTexture("normalTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiNormalPath));
+        mat.EnableKeyword("_NORMALMAP");
+        mat.SetFloat("metallicFactor", 0f);
+        mat.SetFloat("roughnessFactor", AburiRoughness);
+        EditorUtility.SetDirty(mat);
+        AssetDatabase.SaveAssets();
+        return mat;
     }
 
     /// <summary>에디터 메뉴: 열린 씬을 저장할지 묻고, 캡처 후 원래 씬을 다시 연다.</summary>
@@ -87,7 +177,7 @@ public static class CookedNetaCapture
         var mat = AssetDatabase.LoadAssetAtPath<Material>(AburiMatPath);
         if (mat == null)
         {
-            mat = new Material(shader) { name = "M_SalmonNeta_Aburi" };
+            mat = new Material(shader) { name = "M_SalmonNeta_AburiShaderTest" };
             AssetDatabase.CreateAsset(mat, AburiMatPath);
         }
         mat.shader = shader;

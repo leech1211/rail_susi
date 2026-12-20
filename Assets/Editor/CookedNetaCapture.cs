@@ -10,7 +10,7 @@ using UnityEngine.Rendering;
 /// 메뉴: Tools/Sushi/Capture Cooked Neta Test — 배치 모드: -executeMethod CookedNetaCapture.RunBatch
 /// 아부리 머티리얼(M_SalmonNeta_Aburi)이 없으면 생 네타 텍스처로 만들어 저장한다.
 /// </summary>
-public static class CookedNetaCapture
+public static partial class CookedNetaCapture
 {
     const string CatalogPath = "Assets/Data/Customize/SushiCatalog.asset";
     const string AburiMatPath = "Assets/Materials/M_SalmonNeta_AburiShaderTest.mat";

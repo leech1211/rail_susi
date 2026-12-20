@@ -19,12 +19,10 @@ public static class CookedNetaCapture
 
     // 아부리 네타 모델 (Tripo H3.1 텍스처·형태 고품질, 18크레딧)
     const string AburiModelPath = "Assets/Art/Models/Sushi/SalmonNeta_Aburi.glb";
-    const string AburiColorSrcPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.jpg";   // GLB 원본 (4096)
-    const string AburiColorPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.png";      // 색 보정 + 1024 (게임용)
+    const string AburiColorPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.jpg";
+    const string AburiMetalRoughPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_MetalRough.jpg";
     const string AburiNormalPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Normal.png";
     const string AburiModelMatPath = "Assets/Materials/M_SalmonNeta_Aburi.mat";
-    // 기름 광택: 생 연어 머티리얼(0.8)보다 매끈하게
-    const float AburiRoughness = 0.35f;
 
     public static void RunBatch()
     {
@@ -43,7 +41,7 @@ public static class CookedNetaCapture
     }
 
     /// <summary>
-    /// 아부리 네타 모델 비교: 지금 생 연어 / 아부리 보정 전(GLB 원본 색, 무광) / 아부리 보정 후(M_SalmonNeta_Aburi).
+    /// 아부리 네타 모델 비교: 지금 생 연어 / 아부리(상자에 늘려 맞춤 — 이전 방식) / 아부리(비율 유지 keepProportions).
     /// 아부리 텍스처 가져오기 설정(1024, 노멀맵)과 머티리얼(M_SalmonNeta_Aburi)도 여기서 만든다.
     /// </summary>
     public static void CaptureAburiModel()
@@ -55,9 +53,6 @@ public static class CookedNetaCapture
         var raw = catalog.Find(SushiCatalog.Slot.Core, "salmon");
         var aburiMesh = LoadMesh(AburiModelPath);
         var aburiMat = EnsureAburiModelMaterial(raw.material);
-        var aburiBefore = new Material(aburiMat) { name = "Aburi_Before" };
-        aburiBefore.SetTexture("baseColorTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiColorSrcPath));
-        aburiBefore.SetFloat("roughnessFactor", 0.8f);
 
         SetupLighting();
         var plateMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
@@ -66,8 +61,8 @@ public static class CookedNetaCapture
         var parts = new[]
         {
             new SushiCatalog.Part { id = "raw_current", mesh = raw.mesh, material = raw.material, modelYaw = raw.modelYaw },
-            new SushiCatalog.Part { id = "aburi_before", mesh = aburiMesh, material = aburiBefore, modelYaw = raw.modelYaw },
-            new SushiCatalog.Part { id = "aburi_model", mesh = aburiMesh, material = aburiMat, modelYaw = raw.modelYaw },
+            new SushiCatalog.Part { id = "aburi_boxfit", mesh = aburiMesh, material = aburiMat, modelYaw = raw.modelYaw },
+            new SushiCatalog.Part { id = "aburi_keep", mesh = aburiMesh, material = aburiMat, modelYaw = raw.modelYaw, keepProportions = true },
         };
         const float spacing = 0.95f;
         for (int k = 0; k < parts.Length; k++)
@@ -81,6 +76,37 @@ public static class CookedNetaCapture
         Debug.Log($"[CookedNetaCapture] 아부리 모델 bounds={aburiMesh.bounds.size} 완료");
     }
 
+    public static void RunBatchAburiAsIs()
+    {
+        int code = 0;
+        try { CaptureAburiAsIs(); }
+        catch (System.Exception e) { Debug.LogException(e); code = 1; }
+        EditorApplication.Exit(code);
+    }
+
+    /// <summary>GLB를 손대지 않고(가져온 그대로의 머티리얼 · 비율) 놓고 찍는다 — Higgsfield 미리보기와 비교용.</summary>
+    public static void CaptureAburiAsIs()
+    {
+        ShaderUtil.allowAsyncCompilation = false;
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AburiModelPath);
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        go.transform.position = new Vector3(-0.6f, 0f, 0f);
+        // 같은 원본 메쉬에 추출 텍스처 머티리얼(M_SalmonNeta_Aburi)을 입힌 것 — 머티리얼 차이만 비교
+        var mine = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        mine.transform.position = new Vector3(0.6f, 0f, 0f);
+        var myMat = EnsureAburiModelMaterial(null);
+        foreach (var r in mine.GetComponentsInChildren<Renderer>()) r.sharedMaterial = myMat;
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+            foreach (var m in r.sharedMaterials)
+                Debug.Log($"[CookedNetaCapture] as-is material {m.name} shader={m.shader.name}");
+        SetupLighting();
+        Directory.CreateDirectory(OutDir);
+        Shoot(new Vector3(0.25f, 0.7f, -2.6f), new Vector3(0f, 0f, 0f), 35f, 1400, 600, Path.Combine(OutDir, "model_aburi_asis_front.png"));
+        Shoot(new Vector3(0f, 2.8f, -0.7f), new Vector3(0f, 0f, 0f), 35f, 1400, 600, Path.Combine(OutDir, "model_aburi_asis_top.png"));
+        Debug.Log("[CookedNetaCapture] as-is 완료");
+    }
+
     static Mesh LoadMesh(string path)
     {
         foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
@@ -88,77 +114,36 @@ public static class CookedNetaCapture
         throw new System.Exception("메쉬를 찾지 못함: " + path);
     }
 
-    static void SetTextureImport(string path, bool normal)
+    static void SetTextureImport(string path, bool normal, bool linear = false)
     {
         var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+        imp.sRGBTexture = !linear;   // 금속·거칠기 같은 데이터 텍스처는 선형
         imp.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
         imp.maxTextureSize = 1024;   // 소품 512보다 크게: 흰 줄·그을음이 흐려지지 않게 (CLAUDE.md 큰 오브젝트 기준)
         imp.textureCompression = TextureImporterCompression.Compressed;
         imp.SaveAndReimport();
     }
 
-    // 색 보정 값: 분홍·보라 → 기준 그림의 밝은 주황 (그을음처럼 어두운 곳은 거의 그대로)
-    const float GradeHue = 22f / 360f;      // 목표 색상 (주황)
-    const float GradeHuePull = 0.7f;       // 목표 색상으로 당기는 비율
-    const float GradeSat = 1.05f;
-    const float GradeVal = 1.25f;
-    const float GradeCharDarken = 0.7f;
-
     /// <summary>
-    /// GLB 원본 색 텍스처(4096)를 색 보정하고 1024로 줄여 PNG로 저장한다 (0크레딧).
-    /// Tripo 텍스처는 위에서 본 면이 분홍·보라로 탁해 기준 그림(밝은 주황 + 그을음)과 다르다.
+    /// GLB에서 가져온 머티리얼을 그대로 복사하고 텍스처만 추출본(1024)으로 바꾼다 → Higgsfield 미리보기와 같은 모습.
+    /// (GLB 내장 4096 텍스처를 쓰지 않아 웹 빌드가 커지지 않음)
     /// </summary>
-    static void GradeAburiColor()
+    static Material EnsureAburiModelMaterial(Material unused)
     {
-        var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-        src.LoadImage(File.ReadAllBytes(AburiColorSrcPath));
-        int sw = src.width, f = sw / 1024, dw = sw / f, dh = src.height / f;
-        var sp = src.GetPixels32();
-        var dst = new Color[dw * dh];
-        for (int y = 0; y < dh; y++)
-        for (int x = 0; x < dw; x++)
-        {
-            float r = 0, g = 0, b = 0;
-            for (int j = 0; j < f; j++)
-            for (int i = 0; i < f; i++)
-            {
-                var c = sp[(y * f + j) * sw + x * f + i];
-                r += c.r; g += c.g; b += c.b;
-            }
-            float n = 255f * f * f;
-            Color.RGBToHSV(new Color(r / n, g / n, b / n), out float h, out float s, out float v);
-            // 어두운 곳(그을음)은 덜 바꾼다
-            float t = Mathf.Clamp01((v - 0.25f) / 0.3f);
-            float k = t * t * (3f - 2f * t);
-            float dh_ = Mathf.Repeat(GradeHue - h + 0.5f, 1f) - 0.5f;   // 가장 짧은 방향의 색상 차
-            h = Mathf.Repeat(h + dh_ * GradeHuePull * k, 1f);
-            s = Mathf.Clamp01(s * Mathf.Lerp(1f, GradeSat, k));
-            v = Mathf.Clamp01(v * Mathf.Lerp(GradeCharDarken, GradeVal, k));   // 그을음은 더 어둡게, 살은 더 밝게
-            dst[y * dw + x] = Color.HSVToRGB(h, s, v);
-        }
-        var outTex = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
-        outTex.SetPixels(dst);
-        File.WriteAllBytes(AburiColorPath, outTex.EncodeToPNG());
-        Object.DestroyImmediate(src); Object.DestroyImmediate(outTex);
-        AssetDatabase.ImportAsset(AburiColorPath);
-    }
-
-    static Material EnsureAburiModelMaterial(Material rawTemplate)
-    {
-        GradeAburiColor();
+        // glTFast 셰이더는 노멀맵·ORM을 일반 텍스처(선형 RGB)로 읽는다 → Unity 노멀맵 형식(DXT5nm)으로 가져오면 얼룩이 생김
         SetTextureImport(AburiColorPath, false);
-        SetTextureImport(AburiNormalPath, true);
-        var mat = AssetDatabase.LoadAssetAtPath<Material>(AburiModelMatPath);
-        if (mat == null)
-        {
-            mat = new Material(rawTemplate) { name = "M_SalmonNeta_Aburi" };   // 생 연어와 같은 glTF 셰이더
-            AssetDatabase.CreateAsset(mat, AburiModelMatPath);
-        }
+        SetTextureImport(AburiMetalRoughPath, false, linear: true);
+        SetTextureImport(AburiNormalPath, false, linear: true);
+        Material imported = null;
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(AburiModelPath))
+            if (o is Material m) imported = m;
+        var mat = new Material(imported) { name = "M_SalmonNeta_Aburi" };
         mat.SetTexture("baseColorTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiColorPath));
+        mat.SetTexture("metallicRoughnessTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiMetalRoughPath));
         mat.SetTexture("normalTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiNormalPath));
-        mat.EnableKeyword("_NORMALMAP");
-        mat.SetFloat("metallicFactor", 0f);
-        mat.SetFloat("roughnessFactor", AburiRoughness);
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(AburiModelMatPath);
+        if (existing == null) AssetDatabase.CreateAsset(mat, AburiModelMatPath);
+        else { existing.shader = mat.shader; existing.CopyPropertiesFromMaterial(mat); existing.shaderKeywords = mat.shaderKeywords; mat = existing; }
         EditorUtility.SetDirty(mat);
         AssetDatabase.SaveAssets();
         return mat;

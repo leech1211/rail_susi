@@ -53,6 +53,8 @@ public class SushiCatalog : ScriptableObject
         public Material material;
         [Tooltip("모델의 긴 쪽이 초밥 진행 방향(Z)이 되도록 돌리는 각도")]
         public float modelYaw = 0f;
+        [Tooltip("켜면 모델 비율을 그대로 두고 크기만 맞춘다 (얇게 휜 네타가 상자 높이로 늘어나 두꺼워지지 않게)")]
+        public bool keepProportions;
     }
 
     [Tooltip("모든 부품이 같이 쓰는 머티리얼 (색은 MaterialPropertyBlock으로)")]

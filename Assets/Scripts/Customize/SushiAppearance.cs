@@ -115,9 +115,10 @@ public class SushiAppearance : MonoBehaviour
         {
             float coreH = h * NetaModelHeight;
             float coreBottom = bottom + riceH - h * NetaModelOverlap;
-            var netaM = FitMatrix(core.mesh, core.modelYaw,
-                                  new Vector3(0f, coreBottom + coreH * 0.5f, 0f),
-                                  new Vector3(w * 0.96f, coreH, l * 1.08f * netaLength));
+            var netaBox = new Vector3(w * 0.96f, coreH, l * 1.08f * netaLength);
+            var netaM = core.keepProportions
+                ? FitMatrixUniform(core.mesh, core.modelYaw, coreBottom, netaBox)
+                : FitMatrix(core.mesh, core.modelYaw, new Vector3(0f, coreBottom + coreH * 0.5f, 0f), netaBox);
             bool hasRice = catalog.riceMesh != null;
             var riceM = hasRice ? FitMatrix(catalog.riceMesh, catalog.riceModelYaw, riceCenter, riceSize) : Matrix4x4.identity;
             var draped = DrapeOverRice(core.mesh, netaM, hasRice ? catalog.riceMesh : null, riceM, riceCenter, riceSize, bottom);
@@ -1368,6 +1369,21 @@ public class SushiAppearance : MonoBehaviour
     /// FitMesh와 같은 맞춤을 행렬 하나로: 메쉬 좌표 → 부품 묶음(미터) 좌표.
     /// 처짐처럼 정점을 직접 바꿀 부품은 이 행렬로 미리 옮겨 둔 뒤 변형한다.
     /// </summary>
+    /// <summary>
+    /// 비율을 지키며 맞춘다: 폭·길이 중 먼저 닿는 쪽에 맞춘 한 배율을 세 축에 똑같이 쓰고, 밑면을 bottomY에 둔다.
+    /// </summary>
+    static Matrix4x4 FitMatrixUniform(Mesh mesh, float yaw, float bottomY, Vector3 size)
+    {
+        var rot = Quaternion.Euler(0f, yaw, 0f);
+        var mb = mesh.bounds;
+        var b = new Bounds(rot * mb.center, Vector3.zero);
+        for (int i = 0; i < 8; i++)
+            b.Encapsulate(rot * (mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+        float s = Mathf.Min(size.x / Mathf.Max(b.size.x, 1e-4f), size.z / Mathf.Max(b.size.z, 1e-4f));
+        var center = new Vector3(0f, bottomY + b.size.y * s * 0.5f, 0f);
+        return Matrix4x4.TRS(center - b.center * s, Quaternion.identity, Vector3.one * s) * Matrix4x4.Rotate(rot);
+    }
+
     static Matrix4x4 FitMatrix(Mesh mesh, float yaw, Vector3 center, Vector3 size)
     {
         var rot = Quaternion.Euler(0f, yaw, 0f);
@@ -1503,6 +1519,18 @@ public class SushiAppearance : MonoBehaviour
         mesh.subMeshCount = src.subMeshCount;
         for (int s = 0; s < src.subMeshCount; s++) mesh.SetTriangles(src.GetTriangles(s), s);
         mesh.normals = SmoothNormals(verts, mesh.triangles);
+        // 노멀맵을 쓰는 네타(아부리 등)는 원본 접선이 있어야 한다 — 없으면 노멀맵이 엉뚱한 방향으로 적용돼 얼룩처럼 보임.
+        // 새로 계산하면(RecalculateTangents) GLB 노멀맵과 기준이 달라 조각조각 어두워지므로, 원본 접선을 같은 변환으로 돌려 쓴다
+        var srcTan = src.tangents;
+        if (srcTan.Length == verts.Length)
+        {
+            for (int i = 0; i < srcTan.Length; i++)
+            {
+                var t = netaM.MultiplyVector(new Vector3(srcTan[i].x, srcTan[i].y, srcTan[i].z)).normalized;
+                srcTan[i] = new Vector4(t.x, t.y, t.z, srcTan[i].w);
+            }
+            mesh.tangents = srcTan;
+        }
         mesh.RecalculateBounds();
         generatedMeshes.Add(mesh);
         return mesh;

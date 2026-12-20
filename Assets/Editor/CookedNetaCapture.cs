@@ -19,11 +19,12 @@ public static class CookedNetaCapture
 
     // 아부리 네타 모델 (Tripo H3.1 텍스처·형태 고품질, 18크레딧)
     const string AburiModelPath = "Assets/Art/Models/Sushi/SalmonNeta_Aburi.glb";
-    const string AburiColorPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.jpg";
+    const string AburiColorSrcPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.jpg";   // GLB 원본 (4096)
+    const string AburiColorPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Color.png";      // 색 보정 + 1024 (게임용)
     const string AburiNormalPath = "Assets/Art/Textures/Sushi/T_SalmonNeta_Aburi_Normal.png";
     const string AburiModelMatPath = "Assets/Materials/M_SalmonNeta_Aburi.mat";
     // 기름 광택: 생 연어 머티리얼(0.8)보다 매끈하게
-    const float AburiRoughness = 0.4f;
+    const float AburiRoughness = 0.35f;
 
     public static void RunBatch()
     {
@@ -42,7 +43,7 @@ public static class CookedNetaCapture
     }
 
     /// <summary>
-    /// 아부리 네타 모델 비교: 지금 생 연어 / 생 연어 + 광택(거칠기만 낮춤) / 아부리 모델.
+    /// 아부리 네타 모델 비교: 지금 생 연어 / 아부리 보정 전(GLB 원본 색, 무광) / 아부리 보정 후(M_SalmonNeta_Aburi).
     /// 아부리 텍스처 가져오기 설정(1024, 노멀맵)과 머티리얼(M_SalmonNeta_Aburi)도 여기서 만든다.
     /// </summary>
     public static void CaptureAburiModel()
@@ -54,8 +55,9 @@ public static class CookedNetaCapture
         var raw = catalog.Find(SushiCatalog.Slot.Core, "salmon");
         var aburiMesh = LoadMesh(AburiModelPath);
         var aburiMat = EnsureAburiModelMaterial(raw.material);
-        var rawGloss = new Material(raw.material) { name = "Raw_Gloss" };
-        rawGloss.SetFloat("roughnessFactor", AburiRoughness);
+        var aburiBefore = new Material(aburiMat) { name = "Aburi_Before" };
+        aburiBefore.SetTexture("baseColorTexture", AssetDatabase.LoadAssetAtPath<Texture2D>(AburiColorSrcPath));
+        aburiBefore.SetFloat("roughnessFactor", 0.8f);
 
         SetupLighting();
         var plateMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
@@ -64,7 +66,7 @@ public static class CookedNetaCapture
         var parts = new[]
         {
             new SushiCatalog.Part { id = "raw_current", mesh = raw.mesh, material = raw.material, modelYaw = raw.modelYaw },
-            new SushiCatalog.Part { id = "raw_gloss", mesh = raw.mesh, material = rawGloss, modelYaw = raw.modelYaw },
+            new SushiCatalog.Part { id = "aburi_before", mesh = aburiMesh, material = aburiBefore, modelYaw = raw.modelYaw },
             new SushiCatalog.Part { id = "aburi_model", mesh = aburiMesh, material = aburiMat, modelYaw = raw.modelYaw },
         };
         const float spacing = 0.95f;
@@ -95,8 +97,55 @@ public static class CookedNetaCapture
         imp.SaveAndReimport();
     }
 
+    // 색 보정 값: 분홍·보라 → 기준 그림의 밝은 주황 (그을음처럼 어두운 곳은 거의 그대로)
+    const float GradeHue = 22f / 360f;      // 목표 색상 (주황)
+    const float GradeHuePull = 0.7f;       // 목표 색상으로 당기는 비율
+    const float GradeSat = 1.05f;
+    const float GradeVal = 1.25f;
+    const float GradeCharDarken = 0.7f;
+
+    /// <summary>
+    /// GLB 원본 색 텍스처(4096)를 색 보정하고 1024로 줄여 PNG로 저장한다 (0크레딧).
+    /// Tripo 텍스처는 위에서 본 면이 분홍·보라로 탁해 기준 그림(밝은 주황 + 그을음)과 다르다.
+    /// </summary>
+    static void GradeAburiColor()
+    {
+        var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        src.LoadImage(File.ReadAllBytes(AburiColorSrcPath));
+        int sw = src.width, f = sw / 1024, dw = sw / f, dh = src.height / f;
+        var sp = src.GetPixels32();
+        var dst = new Color[dw * dh];
+        for (int y = 0; y < dh; y++)
+        for (int x = 0; x < dw; x++)
+        {
+            float r = 0, g = 0, b = 0;
+            for (int j = 0; j < f; j++)
+            for (int i = 0; i < f; i++)
+            {
+                var c = sp[(y * f + j) * sw + x * f + i];
+                r += c.r; g += c.g; b += c.b;
+            }
+            float n = 255f * f * f;
+            Color.RGBToHSV(new Color(r / n, g / n, b / n), out float h, out float s, out float v);
+            // 어두운 곳(그을음)은 덜 바꾼다
+            float t = Mathf.Clamp01((v - 0.25f) / 0.3f);
+            float k = t * t * (3f - 2f * t);
+            float dh_ = Mathf.Repeat(GradeHue - h + 0.5f, 1f) - 0.5f;   // 가장 짧은 방향의 색상 차
+            h = Mathf.Repeat(h + dh_ * GradeHuePull * k, 1f);
+            s = Mathf.Clamp01(s * Mathf.Lerp(1f, GradeSat, k));
+            v = Mathf.Clamp01(v * Mathf.Lerp(GradeCharDarken, GradeVal, k));   // 그을음은 더 어둡게, 살은 더 밝게
+            dst[y * dw + x] = Color.HSVToRGB(h, s, v);
+        }
+        var outTex = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
+        outTex.SetPixels(dst);
+        File.WriteAllBytes(AburiColorPath, outTex.EncodeToPNG());
+        Object.DestroyImmediate(src); Object.DestroyImmediate(outTex);
+        AssetDatabase.ImportAsset(AburiColorPath);
+    }
+
     static Material EnsureAburiModelMaterial(Material rawTemplate)
     {
+        GradeAburiColor();
         SetTextureImport(AburiColorPath, false);
         SetTextureImport(AburiNormalPath, true);
         var mat = AssetDatabase.LoadAssetAtPath<Material>(AburiModelMatPath);
